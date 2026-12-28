@@ -1,0 +1,301 @@
+'use strict'
+const $=id=>document.getElementById(id)
+const video=document.querySelector('video')
+const labels={zoom:'Zoom',x:'Position X',y:'Position Y',roll:'Rotation',shake:'Shake',glow:'Glow'}
+const colors=['#bfa4ff','#73d9ef','#89d9a1','#ffb685','#ff8ba5','#f6de8b']
+let doc=structuredClone(demo),name='Push',track='zoom',index=2,frame=45,velocity=false
+let drag=null,playing=false,start=0,undo=[],redo=[],dirty=false,mediaURL=null
+const keys=()=>doc.tracks[track]
+const fmt=v=>Number(v.toFixed(5))
+const rounded=v=>Number(v.toFixed(7))
+const say=msg=>$('notice').textContent=msg
+const snapshot=()=>({doc:structuredClone(doc),track,index,frame})
+function historyPoint(){
+  pause()
+  undo.push(snapshot())
+  if(undo.length>70)undo.shift()
+  redo=[]
+  dirty=true
+  say('Unsaved changes')
+}
+function restore(from,to){
+  if(!from.length)return
+  pause()
+  to.push(snapshot())
+  ;({doc,track,index,frame}=from.pop())
+  dirty=true
+  say('Unsaved changes')
+  refresh()
+}
+$('undo').onclick=()=>restore(undo,redo)
+$('redo').onclick=()=>restore(redo,undo)
+for(const [n,label] of Object.entries(labels)){
+  const el=document.createElement('button')
+  el.innerHTML=label+'<span class="read" id="read-'+n+'"></span>'
+  el.dataset.name=n
+  el.onclick=()=>{
+    track=n
+    index=frame===doc.frames-1?keys().length-1:segment(keys(),frame)
+    velocity=false
+    refresh()
+  }
+  $('channels').append(el)
+}
+function refresh(){
+  $('title').textContent=name
+  $('meta').textContent=doc.width+' × '+doc.height+'  ·  '+doc.fps+' fps  ·  '+(doc.frames/doc.fps).toFixed(2)+' s'
+  $('seek').max=doc.frames-1
+  $('viewport').style.setProperty('--ratio',doc.width/doc.height)
+  $('undo').disabled=!undo.length
+  $('redo').disabled=!redo.length
+  const ks=keys(),k=ks[index],last=index===ks.length-1
+  document.documentElement.style.setProperty('--accent',colors[Object.keys(labels).indexOf(track)])
+  for(const el of $('channels').children)el.classList.toggle('active',el.dataset.name===track)
+  $('channel').textContent=labels[track]
+  $('keyName').textContent='Key '+(index+1)+' of '+ks.length
+  $('frame').value=k.f
+  $('frame').disabled=$('remove').disabled=!index||last
+  $('frame').min=ks[index-1]?.f+1||0
+  $('frame').max=last?k.f:ks[index+1].f-1
+  $('value').value=k.v
+  ;[$('value').min,$('value').max]=bounds[track]
+  $('mode').value=k.mode
+  $('mode').disabled=last
+  $('velocity').classList.toggle('active',velocity)
+  $('curve').classList.toggle('active',!velocity)
+  $('help').textContent=velocity?'Signed velocity in units per second. Switch to Value to edit keys. Hold jumps have no finite velocity.':
+    'Drag diamonds to move keys. Drag round handles to shape the next segment. Click the grid to scrub. Space plays.'
+  draw()
+  seek(frame)
+}
+function pause(){
+  playing=false
+  video.pause()
+  $('play').textContent='▶'
+}
+function play(){
+  if(playing)return pause()
+  if(frame===doc.frames-1)seek(0)
+  start=performance.now()-1000*frame/doc.fps
+  playing=true
+  $('play').textContent='Ⅱ'
+  if(mediaURL)video.play().catch(()=>say('Video playback unavailable'))
+  requestAnimationFrame(tick)
+}
+function tick(now){
+  if(!playing)return
+  const t=(now-start)*doc.fps/1000
+  if(t>=doc.frames){
+    pause()
+    seek(doc.frames-1)
+    return
+  }
+  seek(Math.floor(t))
+  requestAnimationFrame(tick)
+}
+function seek(f){
+  frame=clamp(Math.round(f),0,doc.frames-1)
+  $('seek').value=frame
+  $('clock').textContent='F '+String(frame).padStart(3,'0')+' / '+(doc.frames-1)
+  if(mediaURL&&(!playing||Math.abs(video.currentTime-frame/doc.fps)>.1))video.currentTime=frame/doc.fps
+  const val={}
+  for(const n in labels){
+    const [v,speed]=sample(doc.tracks[n],frame)
+    val[n]=v
+    $('read-'+n).textContent=fmt(v)
+    if(track===n)$('speed').textContent=fmt(speed*doc.fps)+' /s'
+  }
+  const t=frame/doc.fps, m=Math.min(doc.width,doc.height)*val.shake
+  const x=val.x+m*(.68*Math.sin(43*t)+.32*Math.sin(79*t))/doc.width
+  const y=val.y+m*(.62*Math.cos(31*t)+.38*Math.sin(61*t))/doc.height
+  $('plane').style.transform='translate('+x*100+'%,'+y*100+'%) rotate('+val.roll+'deg) scale('+val.zoom+')'
+  $('plane').style.filter='brightness('+(1+.16*val.glow)+')'
+  $('add').disabled=keys().some(k=>k.f===frame)
+  if($('cursor'))$('cursor').setAttribute('transform','translate('+axis.x(frame)+' 0)')
+}
+$('play').onclick=play
+$('seek').oninput=e=>{pause();seek(+e.target.value)}
+$('curve').onclick=()=>{velocity=false;refresh()}
+$('velocity').onclick=()=>{velocity=true;refresh()}
+function setMode(k,m,i){
+  if(m==='bezier')k.cp=handles(keys(),i)
+  else delete k.cp
+  k.mode=m
+}
+$('mode').onchange=e=>{historyPoint();setMode(keys()[index],e.target.value,index);refresh()}
+function addKey(){
+  if($('add').disabled)return
+  historyPoint()
+  const ks=keys(),i=segment(ks,frame),a=ks[i]
+  const v=clamp(rounded(sample(ks,frame)[0]),...bounds[track])
+  // A new key starts a new smooth curve. Keep a hold or linear section intact.
+  const mode=['linear','hold'].includes(a.mode)?a.mode:'auto'
+  setMode(a,mode,i)
+  ks.splice(i+1,0,{f:frame,v,mode})
+  index=i+1
+  velocity=false
+  refresh()
+}
+$('add').onclick=addKey
+$('remove').onclick=()=>{
+  if($('remove').disabled)return
+  historyPoint()
+  keys().splice(index,1)
+  index--
+  refresh()
+}
+function move(f,v){
+  const ks=keys(),k=ks[index]
+  if(index&&index<ks.length-1)k.f=clamp(Math.round(f),ks[index-1].f+1,ks[index+1].f-1)
+  k.v=clamp(rounded(v),...bounds[track])
+  frame=k.f
+  refresh()
+}
+for(const field of ['frame','value'])$(field).onchange=e=>{
+  const num=e.target.valueAsNumber
+  if(!Number.isFinite(num))return refresh()
+  historyPoint()
+  move(+$('frame').value,+$('value').value)
+}
+const plot=$('plot')
+let axis
+function draw(){
+  const w=plot.clientWidth,h=plot.clientHeight,L=64,R=w-22,T=22,B=h-32,ks=keys(),end=doc.frames-1
+  const vals=ks.flatMap(k=>k.cp?[k.v,k.cp[1],k.cp[3]]:[k.v])
+  const count=Math.max(200,Math.round(R-L))
+  const speeds=velocity?Array.from({length:count+1},(_,i)=>sample(ks,i*end/count)[1]*doc.fps):[]
+  let min=Infinity,max=-Infinity
+  for(const v of velocity?[0,...speeds]:vals){min=Math.min(min,v);max=Math.max(max,v)}
+  const span=Math.max(max-min,(bounds[track][1]-bounds[track][0])*.015)
+  let lo=min-span*.16,hi=max+span*.16
+  if(drag?.range)[lo,hi]=drag.range
+  const x=f=>L+f/end*(R-L),y=v=>B-(v-lo)/(hi-lo)*(B-T)
+  axis={x,lo,hi,frame:p=>(p-L)*end/(R-L),value:p=>lo+(B-p)*(hi-lo)/(B-T)}
+  let svg='<defs><linearGradient id="wash" x2="0" y2="1"><stop stop-color="var(--accent)" stop-opacity=".22"/><stop offset="1" stop-color="var(--accent)" stop-opacity=".01"/></linearGradient></defs>'
+  const line=(a,b,c,d,color='#30313b')=>'<line x1="'+a+'" y1="'+b+'" x2="'+c+'" y2="'+d+'" stroke="'+color+'"/>'
+  for(let j=0;j<=4;j++){
+    const v=lo+(hi-lo)*j/4,Y=y(v)
+    svg+=line(L,Y,R,Y)+'<text text-anchor="end" x="'+(L-10)+'" y="'+(Y+4)+'">'+Number(v.toPrecision(4))+'</text>'
+  }
+  const divisions=Math.min(end,Math.max(2,Math.floor((R-L)/76)))
+  for(let j=0;j<=divisions;j++){
+    const f=Math.round(j*end/divisions),X=x(f)
+    svg+=line(X,T,X,B)+'<text x="'+X+'" y="'+(B+19)+'" text-anchor="middle">'+f+'f</text>'
+  }
+  let path=''
+  if(velocity){
+    svg+=line(L,y(0),R,y(0),'#7e7e90')
+    path=speeds.map((v,i)=>(i?'L':'M')+x(i*end/count)+' '+y(v)).join('')
+  }else{
+    path='M'+L+' '+y(ks[0].v)
+    for(let i=0;i<ks.length-1;i++){
+      const a=ks[i],b=ks[i+1],dt=b.f-a.f,c=handles(ks,i)
+      path+=a.mode==='hold'?'H'+x(b.f)+'V'+y(b.v):
+        'C'+[x(a.f+dt*c[0]),y(c[1]),x(a.f+dt*c[2]),y(c[3]),x(b.f),y(b.v)].join(' ')
+    }
+  }
+  svg+='<path d="'+path+'L'+R+' '+B+'H'+L+'Z" fill="url(#wash)"/><path d="'+path+'" stroke="var(--accent)" stroke-width="2.5" fill="none"/>'
+  svg+='<g id="cursor" transform="translate('+x(frame)+' 0)" pointer-events="none">'+line(0,T,0,B,'#ff9877')+'<path fill="#ff9877" d="M-5 9h10v8l-5 6-5-6Z"/></g>'
+  if(!velocity){
+    if(index<ks.length-1&&ks[index].mode!=='hold'){
+      const a=ks[index],b=ks[index+1],c=handles(ks,index)
+      for(const j of [0,2]){
+        const k=j?b:a,X=x(a.f+(b.f-a.f)*c[j]),Y=y(c[j+1])
+        svg+=line(x(k.f),y(k.v),X,Y,'#e3def7')+'<circle data-cp="'+j+'" cx="'+X+'" cy="'+Y+'" r="6" stroke="#f5f1ff" stroke-width="2" fill="#242335"/>'
+      }
+    }
+    ks.forEach((k,i)=>{
+      svg+='<rect data-key="'+i+'" transform="translate('+x(k.f)+' '+y(k.v)+') rotate(45)" x="-5" y="-5" width="10" height="10" rx="1.5" stroke="#111118" stroke-width="1.5" fill="'+(i===index?'white':'var(--accent)')+'"/>'
+    })
+  }
+  plot.innerHTML=svg
+}
+plot.onpointerdown=e=>{
+  if(e.button!==0||drag)return
+  pause()
+  const {key,cp}=e.target.dataset
+  plot.setPointerCapture(e.pointerId)
+  drag={id:e.pointerId,range:[axis.lo,axis.hi],px:e.clientX,py:e.clientY,key,cp}
+  if(key!==undefined){
+    index=+key
+    frame=keys()[index].f
+    refresh()
+  }else if(cp===undefined)seek(axis.frame(e.clientX-plot.getBoundingClientRect().left))
+}
+plot.onpointermove=e=>{
+  if(!drag||drag.id!==e.pointerId)return
+  const box=plot.getBoundingClientRect(), f=axis.frame(e.clientX-box.left),v=axis.value(e.clientY-box.top)
+  if(drag.key===undefined&&drag.cp===undefined)return seek(f)
+  if(!drag.moved){
+    if(Math.hypot(e.clientX-drag.px,e.clientY-drag.py)<2)return
+    historyPoint()
+    drag.moved=true
+  }
+  if(drag.key!==undefined)return move(f,v)
+  const a=keys()[index],b=keys()[index+1],j=+drag.cp
+  if(a.mode!=='bezier')setMode(a,'bezier',index)
+  a.cp[j]=clamp(rounded((f-a.f)/(b.f-a.f)),j?a.cp[0]:.01,j ? .99 : a.cp[2])
+  a.cp[j+1]=clamp(rounded(v),...bounds[track])
+  refresh()
+}
+plot.onlostpointercapture=()=>{drag=null;draw()}
+new ResizeObserver(draw).observe(plot)
+$('open').onclick=()=>$('project').click()
+$('project').onchange=async e=>{
+  const file=e.target.files[0]
+  if(!file)return
+  e.target.value=''
+  try{
+    const next=validate(JSON.parse(await file.text()))
+    if(dirty&&!confirm('Discard unsaved edits and open a new project?'))return
+    pause()
+    doc=next
+    name=file.name.replace(/\.json$/i,'')
+    undo=[];redo=[];dirty=false;velocity=false;track='zoom';index=frame=0
+    say('Project loaded')
+    refresh()
+  }catch(err){alert(err.message)}
+}
+$('save').onclick=()=>{
+  pause()
+  validate(doc)
+  const link=document.createElement('a')
+  link.href=URL.createObjectURL(new Blob([JSON.stringify(doc,null,2)+'\n'],{type:'application/json'}))
+  link.download=name.toLowerCase()+'-edit.json'
+  link.click()
+  setTimeout(()=>URL.revokeObjectURL(link.href),5000)
+  dirty=false
+  say('JSON exported')
+}
+$('clip').onclick=()=>$('media').click()
+$('media').onchange=e=>{
+  const file=e.target.files[0]
+  if(!file)return
+  pause()
+  if(mediaURL)URL.revokeObjectURL(mediaURL)
+  mediaURL=URL.createObjectURL(file)
+  video.onloadedmetadata=()=>{
+    video.hidden=false
+    $('art').hidden=true
+    $('clip').textContent='Change clip'
+    say(video.duration+.001<doc.frames/doc.fps?'Clip too short for export':'Local clip · muted')
+    seek(frame)
+  }
+  video.onerror=()=>{
+    video.hidden=true
+    $('art').hidden=false
+    URL.revokeObjectURL(mediaURL)
+    mediaURL=null
+    alert('This video cannot play in this browser.')
+  }
+  video.src=mediaURL
+  e.target.value=''
+}
+document.addEventListener('keydown',e=>{
+  if(drag||['INPUT','SELECT'].includes(e.target.tagName))return
+  if(e.code==='Space'){e.preventDefault();play()}
+  if(e.code==='ArrowRight'||e.code==='ArrowLeft'){e.preventDefault();pause();seek(frame+(e.code==='ArrowRight'?1:-1))}
+  if((e.metaKey||e.ctrlKey)&&e.code==='KeyZ'){e.preventDefault();$(e.shiftKey?'redo':'undo').click()}
+})
+window.onbeforeunload=e=>{if(dirty){e.preventDefault();e.returnValue=true}}
+refresh()

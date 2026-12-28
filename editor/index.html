@@ -1,0 +1,62 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Astra FX · Motion editor</title>
+<link rel="stylesheet" href="style.css">
+<header>
+  <strong><svg width="29" height="29" viewBox="0 0 32 32" aria-hidden="true"><path fill="#c4afff" d="M0 29 15 3h4l13 26h-7L17 12 7 29zM12 29l5-9 4 9Z"/></svg>ASTRA <em>FX</em></strong>
+  <span class="division">Motion editor</span>
+  <div class="spacer"></div>
+  <button id="undo" title="Undo (Ctrl Z)">↶</button><button id="redo" title="Redo (Ctrl Shift Z)">↷</button>
+  <button id="open">Open JSON</button><button class="primary" id="save">Export JSON ↓</button>
+  <input hidden id="project" type="file" accept=".json">
+</header>
+<main>
+  <div class="title"><h1 id="title">Push</h1><span id="meta"></span><div class="spacer"></div><span id="notice" role="status">Local session</span></div>
+  <div class="workspace">
+    <section class="monitor">
+      <div class="bar"><b>Motion preview</b><small>Draft</small><div class="spacer"></div><button id="clip">Load clip</button><input type="file" hidden id="media" accept="video/*"></div>
+      <div class="stage">
+        <div id="viewport">
+          <div id="plane">
+            <div id="art">
+              <svg viewBox="0 0 640 360" preserveAspectRatio="xMidYMid slice">
+                <defs>
+                  <radialGradient id="sun" cx=".33" cy=".12" r=".86"><stop stop-color="#fff7d6"/><stop offset=".27" stop-color="#ff995f"/><stop offset=".53" stop-color="#c94b50"/><stop offset=".82" stop-color="#341938"/><stop offset="1" stop-color="#141528"/></radialGradient>
+                  <pattern id="grid" width="32" height="32" patternUnits="userSpaceOnUse"><path d="M0 32V0H32" stroke="#d8d7ff" stroke-opacity=".11" fill="none"/></pattern>
+                </defs>
+                <rect width="640" height="360" fill="url(#grid)"/>
+                <g fill="none" stroke="#ffe6d7" stroke-width=".75" opacity=".7" transform="rotate(-29 320 180)">
+                  <ellipse cx="320" cy="180" rx="240" ry="73"/><ellipse cx="320" cy="180" rx="255" ry="85"/><ellipse cx="320" cy="180" rx="270" ry="100"/>
+                  <circle cx="590" cy="180" r="6" fill="#ffbfa5"/>
+                </g>
+                <circle cx="320" cy="180" r="114" fill="url(#sun)"/>
+                <path d="M110 297C222 303 462 184 540 67" stroke="#ffbfa5" stroke-width="1" fill="none"/>
+              </svg>
+              <span>ASTRA</span>
+            </div>
+            <video muted playsinline hidden></video>
+          </div>
+        </div>
+      </div>
+      <div class="transport"><button id="play" aria-label="Play or pause">▶</button><input type="range" id="seek" min="0" value="45" aria-label="Playhead"><output id="clock"></output></div>
+    </section>
+    <section class="inspector">
+      <div class="bar"><b>Channels</b><div class="spacer"></div><small>Live values</small></div>
+      <div id="channels"></div>
+      <div class="bar"><b id="keyName">Selected key</b><div class="spacer"></div><button id="remove">Delete</button></div>
+      <div class="inputs"><label>Frame<input id="frame" type="number" step="1"></label><label>Value<input id="value" type="number" step="any"></label></div>
+      <div class="modes"><label for="mode">Outgoing curve</label><select id="mode"><option value="auto">Auto smooth</option><option value="ease">Ease both</option><option value="linear">Linear</option><option value="hold">Hold</option><option value="bezier">Custom Bézier</option></select></div>
+    </section>
+    <section class="graph">
+      <div class="bar"><b id="channel">Zoom</b><span id="speed"></span><div class="spacer"></div><div class="toggle"><button id="curve" class="active">Value</button><button id="velocity">Velocity</button></div><button id="add">+ Key</button></div>
+      <svg id="plot" role="img" aria-label="Editable motion graph"></svg>
+      <footer id="help"></footer>
+    </section>
+  </div>
+</main>
+<script src="curves.js"></script>
+<script src="demo.js"></script>
+<script src="editor.js"></script>
+</html>

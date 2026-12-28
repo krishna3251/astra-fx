@@ -1,0 +1,17 @@
+__pycache__/
+*.py[cod]
+.venv/
+.env*
+.DS_Store
+media/
+renders/
+local/
+*.mp4
+*.mov
+*.webm
+*.mkv
+*.wav
+*.mp3
+*.zip
+*.exe
+*.aex

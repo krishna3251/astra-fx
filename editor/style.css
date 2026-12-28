@@ -1,0 +1,66 @@
+*{box-sizing:border-box}
+:root{color-scheme:dark;--panel:#191a21;--line:#30313b;--muted:#a0a1b2;--ink:#f2f2f7;--purple:#c3afff;--accent:#bb9eff}
+body{margin:0;background:#101116;color:var(--ink);font:14px system-ui,sans-serif}
+header,.title,.bar,.transport,.modes,strong,.inputs,.toggle{display:flex;align-items:center;gap:10px}
+header{padding:14px 4vw;background:#16171d;border-bottom:1px solid var(--line)}
+strong{font-size:18px;letter-spacing:1.5px;gap:5px}
+em{color:var(--purple);font-style:normal}
+.division{margin-left:10px;padding-left:18px;border-left:1px solid #41424c}
+.spacer{flex:1}
+button,select,input[type=number]{font:inherit;font-size:13px;padding:8px 13px;background:#252630;border:1px solid #383945;border-radius:7px;color:var(--ink);cursor:pointer}
+button:disabled,select:disabled,input:disabled{opacity:.4;cursor:default}
+button:hover:enabled{background:#363742}
+.primary,#play{background:var(--purple);border-color:transparent;color:#201732;font-weight:650}
+.primary:hover:enabled,#play:hover{background:#d6c7ff}
+#undo,#redo{font-size:21px;line-height:18px;padding:7px 10px}
+main{width:min(1200px,93%);margin:0 auto 25px}
+.title{padding:17px 0;gap:15px}
+h1{margin:0;font-size:20px;max-width:40%;white-space:nowrap;text-overflow:ellipsis;overflow:hidden;font-weight:600}
+#meta,#speed,output,.read{font:12px ui-monospace,monospace}
+small,#meta,#notice,label,footer,.division{color:var(--muted);font-size:13px}
+.workspace{display:grid;gap:14px;grid-template-columns:minmax(0,1fr) 320px}
+section{border:1px solid var(--line);background:var(--panel);border-radius:11px;overflow:hidden}
+.bar,.transport{min-height:47px;padding:8px 16px;border-bottom:1px solid var(--line)}
+.bar button,.modes select{padding:6px 11px;font-size:12px}
+b{font-weight:600}
+.monitor{display:flex;flex-direction:column}
+.stage{display:grid;place-items:center;flex:1;background:#0b0c11;min-height:220px;container-type:size}
+#viewport{width:min(100cqw,100cqh * var(--ratio));aspect-ratio:var(--ratio);overflow:hidden}
+#plane,#art,video{height:100%;width:100%;object-fit:cover}
+#art{display:grid;place-items:center;position:relative;background:radial-gradient(ellipse at 50% 32%,#492339 0,#231b34 48%,#101223);container-type:size}
+#art[hidden]{display:none}
+#art svg{position:absolute;width:100%;height:100%}
+#art span{font:bold italic min(14cqw,24cqh) Arial,sans-serif;letter-spacing:-.065em;color:#fff7ed;position:relative}
+.transport{border:0;padding:11px 16px;gap:15px}
+#seek{flex:1;min-width:50px;accent-color:var(--purple);cursor:pointer}
+#channels{display:grid;grid-template-columns:1fr 1fr;gap:6px;padding:13px;border-bottom:1px solid var(--line)}
+#channels button{text-align:left;display:grid;padding:8px 11px;gap:4px;color:#c8c8d4}
+#channels button.active{background:color-mix(in srgb,var(--accent) 11%,#1b1a22);border-color:var(--accent);color:var(--accent)}
+.read{color:white}
+.inputs,.modes{padding:12px 15px}
+.inputs label{display:grid;gap:6px;width:50%}
+.inputs input{width:100%;font-family:monospace;cursor:text}
+.modes{justify-content:space-between;padding-top:0}
+.graph{grid-column:1/-1}
+.graph .bar{min-height:54px}
+#channel,#speed{color:var(--accent)}
+.toggle{gap:0;background:#101116;border-radius:7px;padding:3px}
+.toggle button{border:0;background:transparent;color:#a8a9b6}
+.toggle .active{background:#343543;color:white}
+#plot{display:block;width:100%;height:clamp(230px,29vh,370px);touch-action:none;user-select:none;cursor:crosshair}
+#plot text{font:11px ui-monospace,monospace;fill:#a6a7b5}
+#plot [data-key],#plot [data-cp]{cursor:grab}
+footer{padding:10px 16px;border-top:1px solid var(--line);font-size:12px}
+@media(max-width:800px){
+  .workspace{grid-template-columns:1fr}
+  .stage{height:clamp(220px,51vw,350px);flex:auto}
+  .division,#notice{display:none}
+  header{flex-wrap:wrap;gap:6px}
+  #channels{grid-template-columns:repeat(3,1fr)}
+  .monitor{grid-row:1}.graph{grid-row:2}
+  .graph .bar{flex-wrap:wrap;gap:5px;padding:8px}
+  #speed{display:none}
+  header button{padding:7px}
+  strong{font-size:14px}
+  #undo,#redo{font-size:16px;padding:5px}
+}
