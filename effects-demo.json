@@ -1,0 +1,30 @@
+{
+  "version": "0.6", "width": 640, "height": 360, "fps": 24, "frames": 528, "audio": null,
+  "layers": [
+    {"type":"video","file":"orbit-a.mp4","start":0,"end":240,"in":0,"opacity":1},
+    {"type":"video","file":"orbit-b.mp4","start":192,"end":528,"in":0,"opacity":1,
+     "transition":{"frames":48,"distance":0.17,"waves":2.2}}
+  ],
+  "effects": [
+    {"type":"directional_blur","start":0,"end":48,"params":{"length":{"from":0.004,"to":0.095},"angle":-19}},
+    {"type":"bloom","start":48,"end":96,"params":{"threshold":0.28,"radius":0.09,"strength":{"from":0.3,"to":4}}},
+    {"type":"rgb_split","start":96,"end":144,"params":{"distance":{"from":-0.025,"to":0.025},"angle":15}},
+    {"type":"lens","start":144,"end":192,"params":{"strength":{"from":-0.27,"to":0.52}}},
+    {"type":"chromatic_aberration","start":240,"end":288,"params":{"strength":{"from":0.002,"to":0.095}}},
+    {"type":"energy_stroke","start":288,"end":336,"params":{
+      "path":[[0.05,0.73],[0.22,0.63],[0.34,0.66],[0.46,0.47],[0.49,0.57],[0.63,0.33],[0.73,0.39],[0.95,0.22]],
+      "color":[45,224,255],"progress":{"from":0,"to":1,"ease":"decelerate"},"width":0.008,"intensity":1.7}},
+    {"type":"impact_flash","start":351,"end":384,"params":{"decay":0.23,"strength":0.78,"color":[255,219,185]}},
+    {"type":"camera_shake","start":384,"end":432,"params":{"amplitude":0.055,"frequency":5,"rotation":3,"decay":0.5,"seed":81}},
+    {"type":"grade","start":432,"end":480,"mix":{"from":0,"to":1},"params":{
+      "temperature":0.78,"saturation":0.22,"exposure":0.32,"contrast":1.08}},
+    {"type":"camera_shake","start":480,"end":528,"params":{"seed":22,"amplitude":0.037,"frequency":7,"decay":2.3}},
+    {"type":"energy_stroke","start":480,"end":528,"params":{
+      "path":[[0.06,0.77],[0.24,0.57],[0.32,0.63],[0.49,0.41],[0.59,0.5],[0.75,0.25],[0.92,0.18]],
+      "progress":{"from":0,"to":1,"ease":"snap"},"width":0.006,"color":[64,245,255]}},
+    {"type":"displacement","start":480,"end":504,"params":{
+      "distance":{"from":0.13,"to":0,"ease":"decelerate"},"waves":2.5,"phase":{"from":0,"to":0.45}}},
+    {"type":"bloom","start":480,"end":528,"params":{"radius":0.075,"strength":1.7,"threshold":0.48}},
+    {"type":"grade","start":480,"end":528,"params":{"temperature":-0.24,"saturation":1.15,"exposure":0.12}}
+  ]
+}

@@ -1,0 +1,104 @@
+{
+  "version": "0.6",
+  "fps": 60,
+  "width": 192,
+  "height": 96,
+  "frames": 60,
+  "threshold": 0.6,
+  "shutter": 0,
+  "samples": 1,
+  "interpolation": "motion",
+  "object_shutter": 0,
+  "cuts": [],
+  "effects": [
+    {"type":"directional_blur","params":{"length":{"from":0.03,"to":0},"angle":-15}},
+    {"type":"impact_flash","start":30,"end":48,"params":{"strength":0.7,"decay":0.055}},
+    {"type":"bloom","params":{"radius":0.06,"strength":1.2}}
+  ],
+  "tracks": {
+    "zoom": [
+      {
+        "f": 0,
+        "v": 1,
+        "mode": "linear"
+      },
+      {
+        "f": 59,
+        "v": 1,
+        "mode": "linear"
+      }
+    ],
+    "x": [
+      {
+        "f": 0,
+        "v": 0,
+        "mode": "linear"
+      },
+      {
+        "f": 59,
+        "v": 0,
+        "mode": "linear"
+      }
+    ],
+    "y": [
+      {
+        "f": 0,
+        "v": 0,
+        "mode": "linear"
+      },
+      {
+        "f": 59,
+        "v": 0,
+        "mode": "linear"
+      }
+    ],
+    "roll": [
+      {
+        "f": 0,
+        "v": 0,
+        "mode": "linear"
+      },
+      {
+        "f": 59,
+        "v": 0,
+        "mode": "linear"
+      }
+    ],
+    "shake": [
+      {
+        "f": 0,
+        "v": 0,
+        "mode": "linear"
+      },
+      {
+        "f": 59,
+        "v": 0,
+        "mode": "linear"
+      }
+    ],
+    "glow": [
+      {
+        "f": 0,
+        "v": 0,
+        "mode": "linear"
+      },
+      {
+        "f": 59,
+        "v": 0,
+        "mode": "linear"
+      }
+    ],
+    "speed": [
+      {
+        "f": 0,
+        "v": 1,
+        "mode": "linear"
+      },
+      {
+        "f": 59,
+        "v": 1,
+        "mode": "linear"
+      }
+    ]
+  }
+}

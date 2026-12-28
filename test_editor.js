@@ -166,6 +166,42 @@ async function testTransportAndExport(){
   await dom.get('project').onchange({target:{files:[{name:'roundtrip.json',text:async()=>json}]}})
   assert.equal(run('JSON.stringify(validate(doc))'),JSON.stringify(JSON.parse(json)))
   assert.equal(dom.get('objectShutter').value,120)
+  const shot=fs.readFileSync(path.join(__dirname,'effects-shot.json'),'utf8')
+  await dom.get('project').onchange({target:{files:[{name:'effects-shot.json',text:async()=>shot}]}})
+  assert.equal(run("doc.version"),'0.6')
+  const dialog=dom.get('fxDialog')
+  dialog.showModal=()=>dialog.open=true
+  dialog.close=()=>dialog.open=false
+  dom.get('editFx').click()
+  const input=dom.get('fxJson')
+  const original=input.value
+  for(const item of [{type:'unknown'},{type:'bloom',params:{strength:9}},
+                     {type:'energy_stroke',params:{path:[[0,0],[0,0]]}},{type:'lens',mix:null}]){
+    input.value=JSON.stringify([item])
+    dom.get('applyFx').click()
+    assert.ok(dom.get('fxError').textContent&&dialog.open)
+  }
+  input.value=original
+  const choices=dom.get('fxType')
+  assert.equal(choices.children.length,10)
+  for(const option of choices.children){
+    choices.value=option.value
+    dom.get('appendFx').click()
+  }
+  const stack=JSON.parse(input.value)
+  assert.equal(stack.length,13)
+  dom.get('applyFx').click()
+  assert.equal(dialog.open,false)
+  dom.get('undo').click()
+  assert.equal(run('doc.effects.length'),3)
+  dom.get('redo').click()
+  dom.get('interpolation').onchange({target:{value:'nearest'}})
+  dom.get('save').click()
+  const exported=JSON.parse(await saved.text())
+  assert.equal(exported.version,'0.6')
+  assert.deepEqual(exported.effects,stack)
+  assert.equal(exported.interpolation,'nearest')
+  console.log('0.6 stack validation, history and export passed')
   console.log('Pause, freeze and JSON round-trip tests passed')
 }
 testTransportAndExport().catch(err=>{console.error(err);process.exitCode=1})

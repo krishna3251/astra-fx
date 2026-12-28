@@ -43,7 +43,7 @@ for(const [n,label] of Object.entries(labels)){
 }
 $('interpolation').onchange=e=>{
   historyPoint()
-  if(doc.version!=='0.4')Object.assign(doc,{version:'0.4',object_shutter:0,cuts:[]})
+  if(!['0.4','0.6'].includes(doc.version))Object.assign(doc,{version:'0.4',object_shutter:0,cuts:[]})
   doc.interpolation=e.target.value
   if(doc.interpolation==='nearest')doc.object_shutter=0
   refresh()
@@ -57,7 +57,49 @@ $('objectShutter').onchange=e=>{
   refresh()
 }
 let sourceAt, webm=false, lastExport=null
+const fxExamples={
+  grade:{exposure:.3,contrast:1.05},
+  displacement:{phase:{from:0,to:1}},
+  energy_stroke:{path:[[.1,.6],[.5,.3],[.9,.6]],progress:{from:0,to:1}}
+}
+for(const type of Object.keys(effectBounds)){
+  const option=document.createElement('option')
+  option.value=type
+  option.textContent=type.replaceAll('_',' ')
+  $('fxType').append(option)
+}
+$('editFx').onclick=()=>{
+  pause()
+  $('fxError').textContent=''
+  $('fxJson').value=JSON.stringify(doc.effects||[],null,2)
+  $('fxDialog').showModal()
+}
+$('cancelFx').onclick=()=>$('fxDialog').close()
+function editStack(append){
+  try{
+    const effects=JSON.parse($('fxJson').value)
+    if(!Array.isArray(effects))throw Error('Expected an effects array')
+    if(append){
+      const type=$('fxType').value
+      effects.push({type,params:fxExamples[type]||{}})
+    }
+    const next=validate({interpolation:'nearest',object_shutter:0,cuts:[],...doc,version:'0.6',effects})
+    $('fxError').textContent=''
+    if(append){
+      $('fxJson').value=JSON.stringify(effects,null,2)
+      $('fxJson').scrollTop=$('fxJson').scrollHeight
+      return
+    }
+    historyPoint()
+    doc=next
+    $('fxDialog').close()
+    refresh()
+  }catch(err){$('fxError').textContent=err.message}
+}
+$('appendFx').onclick=()=>editStack(true)
+$('applyFx').onclick=()=>editStack(false)
 function refresh(){
+  $('fxStatus').textContent=(doc.effects||[]).length+' in stack · Python preview and render only'
   $('interpolation').value=doc.interpolation||'nearest'
   $('objectShutter').value=doc.object_shutter||0
   $('objectShutter').disabled=doc.interpolation!=='motion'
@@ -407,6 +449,7 @@ $('media').onchange=e=>{
   e.target.value=''
 }
 document.addEventListener('keydown',e=>{
+  if($('fxDialog').open)return
   if(drag||['INPUT','SELECT'].includes(e.target.tagName))return
   if(e.code==='Space'){e.preventDefault();play()}
   if(e.code==='ArrowRight'||e.code==='ArrowLeft'){e.preventDefault();pause();seek(frame+(e.code==='ArrowRight'?1:-1))}

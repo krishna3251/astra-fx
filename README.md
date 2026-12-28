@@ -1,8 +1,62 @@
-# Astra FX · Motion 0.4 and Layers 0.5
+# Astra FX · Visual effects 0.6
 
-**New chat or coding session?** [Start here](START-HERE.md) on the [astra-fx-dev branch](https://github.com/krishna3251/astra-fx/tree/astra-fx-dev). Read all tracked Markdown before acting on a task. Use `python context.py` to print the documents, including subfolders. The [project plan](Astra-FX-Plan.md) records progress and the [agent instructions](AGENTS.md) cover optional choices. Use only generated media for development.
+**New chat or coding session?** [Start here](START-HERE.md) on the [v0.6 development branch](https://github.com/krishna3251/astra-fx/tree/dev/v06-effects-e8f69c1). Read all tracked Markdown before acting on a task. Use `python context.py` to print the documents, including subfolders. The [project plan](Astra-FX-Plan.md) records progress and the [agent instructions](AGENTS.md) cover optional choices. Use only generated media for development.
 
 An offline motion graph editor, single-shot video renderer and separate timeline compositor. People and coding agents can edit the same JSON project. No After Effects install, paid plugin or model API is needed.
+
+## Visual effects 0.6
+
+Run the entire synthetic comparison from the repository root after installing the dependencies below. The first command checks the manifest. The second creates both source clips, renders the timeline and writes a silent side-by-side video. Each chapter lasts two seconds. The last chapter combines five effects.
+
+```sh
+python timeline.py validate effects-demo.json
+python showcase.py
+```
+
+The script prints a new directory under `local/`. Look for `Astra-FX-v06-Comparison.mp4` and the full-frame `result.mp4` there. To choose a fresh directory, use `python showcase.py --out local/orbit-test`. To revise a timeline, copy the JSON in that folder under a new name, keep paths relative to the JSON and run `python timeline.py render local/orbit-test/revision.json local/orbit-test/revision.mp4`.
+
+For **one shot**, use [effects-shot.json](effects-shot.json). It extends a 0.4 motion project with `"version":"0.6"` and a required `effects` array. Run these commands after generating the synthetic sources in `local/orbit-test`.
+
+```sh
+python astra.py validate effects-shot.json
+python astra.py sample effects-shot.json --frame 30
+python astra.py preview effects-shot.json local/orbit-test/orbit-a.mp4 local/orbit-test/draft.mp4
+python astra.py render effects-shot.json local/orbit-test/orbit-a.mp4 local/orbit-test/shot.mp4
+```
+
+In the graph editor choose **Edit stack**, select a filter and click **+ Add**. Edit the array, then **Apply** and **Export JSON**. Applying upgrades an older editable shot to 0.6. Undo restores the previous revision. The browser shows the motion draft only. Use the Python preview for effects. The renderer applies them in list order after the existing camera and glow tracks. An empty array preserves the original look.
+
+For **layers**, [effects-demo.json](effects-demo.json) extends the 0.5 timeline with the same version and required array. The top-level stack runs after compositing. An adjustment layer may also have its own stack. That stack runs after gain, before opacity and masking, with frame zero at the layer start.
+
+### Effect controls
+
+A stack holds up to 128 entries. Each entry needs a `type`. Optional fields include `params`, `enabled` (default true), `mix` (0–1, default 1), `start` (inclusive, default 0) and `end` (exclusive, default duration). A disabled effect or zero mix leaves the working pixels unchanged. Video encoding can still introduce differences.
+
+```json
+[
+  {"type":"camera_shake","start":12,"end":30,"params":{"seed":42,"decay":6}},
+  {"type":"bloom","mix":{"from":0,"to":1,"ease":"sine"},"params":{"strength":1.5}}
+]
+```
+
+Use constants or `from` and `to` ramps for mix and scalar controls. Ramps need two or more active frames and reach the final value on the last active frame. The optional easing mode defaults to `ease` and accepts all named motion modes except custom Bézier. Paths, RGB colors and integer seeds are static. Distances use fractions of the shorter image side. Angles use degrees. See [fxspec.py](fxspec.py) for each scalar's minimum, maximum and default.
+
+| Type | Controls and behavior |
+| --- | --- |
+| `directional_blur` | `length`, `angle`. Zero degrees smears horizontally. |
+| `bloom` | `threshold`, `knee`, `radius`, `strength`. Soft highlight selection in linear light feeds four blur scales. |
+| `rgb_split` | `distance`, `angle`. Move red and blue in opposite directions. |
+| `lens` | Signed radial `strength` around the center. |
+| `displacement` | `distance`, `waves`, `phase` in cycles. Animate phase for a single-image warp. |
+| `chromatic_aberration` | Radial `strength` shifts red and blue most at the edges. |
+| `energy_stroke` | Required `path` of 2–256 normalized [x,y] points. Animate `progress` by path length. Set `tail`, `color`, `width`, `halo` and `intensity`. |
+| `impact_flash` | `strength`, `color` and exponential `decay` time in seconds. Starts on the first active frame. |
+| `camera_shake` | `amplitude`, `rotation`, `frequency`, `decay` rate per second and repeatable `seed`. |
+| `grade` | `exposure` in stops, `contrast` around 18% gray, `saturation`, `temperature` and `tint`. Defaults are neutral. |
+
+For a **two-clip displacement transition**, add `"transition":{"frames":12,"distance":0.09,"waves":4}` to the incoming video layer. A lower video must cover all 12 frames from the incoming start. The renderer warps the lower composite and incoming pixels in opposite directions, then blends them. The first frame uses the lower image. The last uses the new clip, subject to its alpha, mask and opacity. Both sources keep advancing. The audio master stays on the timeline clock.
+
+This is a CPU renderer for 8-bit SDR RGB. Bloom and grading use sRGB transfer functions internally. Strong grades can clip and very large blur lengths are limited to 97 samples. The effects are original implementations. Native After Effects plugins, a verified SFX collection and real-footage approval remain separate work.
 
 ## Try the graph
 
@@ -12,7 +66,7 @@ Check out the selected branch with an authorized GitHub account. Open **editor/i
 2. Select Zoom at frame 20. The blue incoming and white outgoing controls share a tangent. Drag either one to keep the movement smooth across the key. Unlink to change one side independently.
 3. Choose Velocity to inspect the signed rate of change. At frame 20 the zoom rate is +0.06 per second. The camera reverses at frame 45.
 4. Click the grid or use the arrow keys to scrub. Use **+ Key** to insert a key. Drag a diamond or use the number fields. The first and last keys are pinned in time.
-5. Undo with Ctrl/Cmd Z and redo with Ctrl/Cmd Shift Z. Export JSON to keep the revision. Save before closing. Open JSON accepts 0.2 through 0.4. A 0.2 file opens at 1× and exports as 0.3 until motion sampling is selected.
+5. Undo with Ctrl/Cmd Z and redo with Ctrl/Cmd Shift Z. Export JSON to keep the revision. Save before closing. Open JSON accepts shots in 0.2 through 0.4 and 0.6. A 0.2 file opens at 1× and exports as 0.3 until motion sampling is selected.
 
 The live view is a muted framing guide. It approximates glow with brightness and omits motion interpolation, motion blur and mirrored borders. Use the Python preview to judge final effects. Browser video seeking depends on codec support. The editor does not upload or bundle your video.
 

@@ -2,11 +2,11 @@
 <html lang="en">
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Astra FX · Motion editor · 0.4</title>
+<title>Astra FX · Motion editor · 0.6</title>
 <link rel="stylesheet" href="style.css">
 <header>
   <strong><svg width="29" height="29" viewBox="0 0 32 32" aria-hidden="true"><path fill="#c4afff" d="M0 29 15 3h4l13 26h-7L17 12 7 29zM12 29l5-9 4 9Z"/></svg>ASTRA <em>FX</em></strong>
-  <span class="division">Motion editor · 0.4</span>
+  <span class="division">Motion editor · 0.6</span>
   <div class="spacer"></div>
   <button id="undo" title="Undo (Ctrl Z)">↶</button><button id="redo" title="Redo (Ctrl Shift Z)">↷</button>
   <button id="reopen" hidden title="Open the last exported JSON from memory in this tab">Reopen export</button>
@@ -78,6 +78,21 @@
       <footer id="help"></footer>
     </section>
   </div>
+  <section class="fxbar bar">
+    <b>Effects</b><small id="fxStatus"></small><div class="spacer"></div>
+    <button id="editFx">Edit stack</button>
+  </section>
+  <dialog id="fxDialog" aria-labelledby="fxTitle">
+    <div class="bar"><b id="fxTitle">Effects stack</b><div class="spacer"></div>
+      <select aria-label="Effect type" id="fxType"></select><button id="appendFx">+ Add</button>
+    </div>
+    <p>Edit the JSON array in render order. Apply saves to this session as a 0.6 shot.
+       Use the Python preview to see effects.</p>
+    <textarea id="fxJson" aria-label="Effects array" spellcheck="false"></textarea>
+    <div class="bar"><span id="fxError" role="alert"></span><div class="spacer"></div>
+      <button id="cancelFx">Cancel</button><button class="primary" id="applyFx">Apply</button>
+    </div>
+  </dialog>
 </main>
 <script src="curves.js"></script>
 <script src="demo.js"></script>

@@ -1,12 +1,12 @@
 # Start here with Astra FX
 
-This branch contains the engine, examples, tests and project instructions. A fresh session needs access to this private repository and a task. No archive, patch installer, previous chat or real footage is needed.
+This branch contains the engine, examples, tests and project instructions. A fresh session needs access to the repository and a task. No archive, patch installer, previous chat or real footage is needed.
 
 ## One prompt for a new chat
 
-> Use https://github.com/krishna3251/astra-fx/tree/astra-fx-dev. Read START-HERE.md and every tracked Markdown file on this branch, including subfolders. Follow the project rules and use only synthetic media. My task is to run a preview with zoom 1.15× and glow 0.4. Keep other values unchanged and report what you verified.
+> Use https://github.com/krishna3251/astra-fx/tree/dev/v06-effects-e8f69c1. Read START-HERE.md and every tracked Markdown file on this branch, including subfolders. Follow the project rules and use only synthetic media. My task is to run the v0.6 effects comparison with python showcase.py. Verify the 528-frame comparison and share the silent MP4.
 
-Replace the task with your own. For an interactive run, try “Show the current values and ask what I want to change.” For development, try “Implement directional blur from the v0.6 plan on a new branch and test it.”
+Replace the task with your own. For an interactive run, try “Show the current values and ask what I want to change.” For development, try “Build the first Blender text pass from the v0.7 plan on a new branch and test it.”
 
 ## Before acting on a task
 
@@ -26,6 +26,6 @@ python -m pip install -r requirements.txt
 python demo.py --list
 ```
 
-For the example prompt, run `python demo.py --set zoom=1.15 glow=0.4`. The demo makes fresh synthetic inputs, JSON revisions and two MP4s under `local/`. Use `python demo.py` for defaults. For performance and feature work run `python -m unittest -v` and `node test_editor.js`.
+For the example prompt, run `python showcase.py`. See the [effects guide](README.md#visual-effects-06) for controls and example projects. The separate `python demo.py` command generates the older motion and layer examples. For performance and feature work run `python -m unittest -v` and `node test_editor.js`.
 
 Real media editing stays blocked during preparation. The private inventory is optional for synthetic development. See the plan for evidence and review requirements.

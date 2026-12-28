@@ -4,8 +4,9 @@ import math
 from bisect import bisect_right
 from pathlib import Path
 
-VERSION = "0.4"
-TRACK_VERSIONS = ("0.3", VERSION)
+VERSION = "0.6"
+SAMPLING_VERSIONS = ("0.4", VERSION)
+TRACK_VERSIONS = ("0.3", *SAMPLING_VERSIONS)
 LIMITS = dict(zoom=(1, 3), x=(-.25, .25), y=(-.25, .25), roll=(-25, 25),
               shake=(0, .05), glow=(0, 3))
 DEFAULT = dict.fromkeys(LIMITS, 0) | {"zoom": 1}
@@ -37,6 +38,8 @@ def validate(d):
     legacy = d["version"] == "0.1"
     fields = {"version", "fps", "width", "height", "frames", "threshold", "shutter", "samples"}
     if d["version"] == VERSION:
+        fields.add("effects")
+    if d["version"] in SAMPLING_VERSIONS:
         fields.update(("interpolation", "object_shutter", "cuts"))
         check(d.get("interpolation") in ("nearest", "motion"), "Invalid interpolation")
         check(number(d.get("object_shutter"), 0, 360), "Invalid object shutter")
@@ -50,6 +53,9 @@ def validate(d):
         check(type(d[key]) is int and lo <= d[key] <= hi, "Invalid " + key)
     check(d["width"] % 2 == d["height"] % 2 == 0, "Use even dimensions")
     check(number(d["threshold"], 0, .99) and number(d["shutter"], 0, 360), "Invalid threshold or shutter")
+    if d["version"] == VERSION:
+        from fxspec import validate_stack
+        validate_stack(d["effects"], d["frames"])
     tracks = {"keys": d["keys"]} if legacy else d["tracks"]
     current = d["version"] in TRACK_VERSIONS
     channels = set(LIMITS) if current else set(LIMITS) - {"speed"}

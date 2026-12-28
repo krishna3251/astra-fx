@@ -6,7 +6,9 @@ from PIL import Image, ImageFilter
 
 from fractions import Fraction
 from interpolation import Sampler
-from motion import TimeMap, check, load, evaluate, sample, upgrade
+from effects import apply_effects
+from fxspec import active
+from motion import SAMPLING_VERSIONS, TimeMap, check, load, evaluate, sample, upgrade
 
 def event(**kw):
     print(json.dumps(kw, allow_nan=False), flush=True)
@@ -56,7 +58,7 @@ def source_positions(d, source):
     time_map = TimeMap(d["tracks"]["speed"])
     fps = d["fps"]
     rate = Fraction(fps)
-    if d["version"] == "0.4" or any(k["v"] != 1 or any(v != 1 for v in k.get("cp", [])[1::2])
+    if d["version"] in SAMPLING_VERSIONS or any(k["v"] != 1 or any(v != 1 for v in k.get("cp", [])[1::2])
            for k in d["tracks"]["speed"]):
         raw = sp.check_output(["ffprobe", "-v", "error", "-select_streams", "v:0",
                                "-show_entries", "stream=avg_frame_rate", "-of", "csv=p=0",
@@ -65,12 +67,12 @@ def source_positions(d, source):
             candidate = Fraction(raw)
             if 0 < candidate <= 240:
                 rate = candidate
-        elif d["version"] == "0.4":
+        elif d["version"] in SAMPLING_VERSIONS:
             raise ValueError("Source frame rate unavailable")
-        if d["version"] == "0.4":
+        if d["version"] in SAMPLING_VERSIONS:
             check(0 < candidate <= 240, "Unsupported source frame rate")
     positions = [time_map(f)*float(rate)/fps for f in range(d["frames"])]
-    if d["version"] == "0.4":
+    if d["version"] in SAMPLING_VERSIONS:
         positions = [round(p, 9) for p in positions]
     return rate, positions
 
@@ -83,6 +85,7 @@ def source_indices(d, source):
 
 def render(d,source,target,preview):
     d=upgrade(d)
+    stack=d.get("effects", [])
     check(source.is_file(),'Input file missing')
     check(target.suffix.lower()=='.mp4' and not target.exists(),'Use a new .mp4 output path')
     if preview:
@@ -93,7 +96,7 @@ def render(d,source,target,preview):
     mode = d.get("interpolation", "nearest")
     rate, positions = source_positions(d, source)
     indices = [math.floor(pos+.5+1e-9) for pos in positions]
-    if d["version"] != "0.4":
+    if d["version"] not in SAMPLING_VERSIONS:
         positions = indices
     # Shutter angle is relative to an output frame. Limit the footprint to one
     # source interval and suppress object blur during speed holds at zero.
@@ -119,6 +122,8 @@ def render(d,source,target,preview):
             for f, position in enumerate(positions):
                 frame = sampler.sample(position, f, exposure[f], mode)
                 out=bloom(camera(frame,d,f),d['threshold'],sample(d,f)['glow'])
+                if stack:
+                    out=apply_effects(out,stack,f,N,fps)
                 writer.stdin.write(out.tobytes())
                 if f%max(1,fps//2)==0 or f==N-1: event(status='rendering',completed=f+1,total=N)
             writer.stdin.close()
@@ -147,7 +152,10 @@ if __name__=='__main__':
             check(math.isfinite(args.frame), 'Frame must be finite')
             tracks=upgrade(d)['tracks']
             source_frame=TimeMap(tracks["speed"])(args.frame)
-            event(frame=args.frame, source_seconds=source_frame/d["fps"], values=sample(d,args.frame),
+            extra = {}
+            if "effects" in d:
+                extra["effects"] = list(active(d["effects"], args.frame, d["frames"]))
+            event(**extra, frame=args.frame, source_seconds=source_frame/d["fps"], values=sample(d,args.frame),
                   velocity_per_second={name:evaluate(keys,args.frame)[1]*d['fps'] for name,keys in tracks.items()})
         elif args.action=='upgrade':
             check(args.source and not args.output, 'Specify a new JSON path')

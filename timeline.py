@@ -1,4 +1,4 @@
-"""Offline 0.5 layer compositor. All in/out times use integer project frames."""
+"""Offline 0.5 and 0.6 layer compositor. All in/out times use integer project frames."""
 import argparse
 from contextlib import ExitStack, contextmanager
 import json
@@ -8,6 +8,9 @@ import subprocess as sp
 import sys
 import tempfile
 
+import numpy as np
+from effects import apply_effects, transition
+from fxspec import validate_stack, validate_transition
 from PIL import Image, ImageChops, ImageDraw
 
 from astra import event
@@ -15,9 +18,11 @@ from motion import check, number
 
 
 def validate(doc):
-    check(isinstance(doc, dict) and set(doc) == {
-        "version", "width", "height", "fps", "frames", "audio", "layers"
-    } and doc["version"] == "0.5", "Expected a 0.5 timeline")
+    check(isinstance(doc, dict) and doc.get("version") in ("0.5", "0.6"),
+          "Expected a 0.5 or 0.6 timeline")
+    fx = doc["version"] == "0.6"
+    fields = {"version", "width", "height", "fps", "frames", "audio", "layers"}
+    check(set(doc) == (fields | {"effects"} if fx else fields), "Invalid timeline fields")
     for key, lo, hi in (("width", 64, 3840), ("height", 64, 3840),
                         ("fps", 1, 120), ("frames", 2, 36000)):
         check(type(doc[key]) is int and lo <= doc[key] <= hi, "Invalid " + key)
@@ -25,6 +30,8 @@ def validate(doc):
     check(doc["audio"] is None or isinstance(doc["audio"], str) and doc["audio"].strip(),
           "Expected audio master path or null")
     check(isinstance(doc["layers"], list) and doc["layers"], "Missing layers")
+    if fx:
+        validate_stack(doc["effects"], doc["frames"])
     for i, layer in enumerate(doc["layers"]):
         msg = f"Invalid layer {i}"
         check(isinstance(layer, dict), msg)
@@ -33,10 +40,22 @@ def validate(doc):
                   "adjustment": {"gain"}}
         check(isinstance(kind, str) and kind in fields, msg)
         required = {"type", "start", "end", "opacity"} | fields[kind]
-        check(required <= set(layer) <= required | {"mask"}, msg + " fields")
+        optional = {"mask"}
+        if fx and kind == "video":
+            optional.add("transition")
+        if fx and kind == "adjustment":
+            optional.add("effects")
+        check(required <= set(layer) <= required | optional, msg + " fields")
         check(type(layer["start"]) is type(layer["end"]) is int and
               0 <= layer["start"] < layer["end"] <= doc["frames"], msg + " range")
         check(number(layer["opacity"], 0, 1), msg + " opacity")
+        if "effects" in layer:
+            validate_stack(layer["effects"], layer["end"]-layer["start"])
+        if "transition" in layer:
+            validate_transition(layer["transition"], layer["end"]-layer["start"])
+            check(any(prev["type"]=="video" and prev["start"] <= layer["start"]
+                      and prev["end"] >= layer["start"]+layer["transition"]["frames"]
+                      for prev in doc["layers"][:i]), msg+" transition requires an overlapping video below")
         if "file" in layer:
             check(isinstance(layer["file"], str) and layer["file"].strip(), msg + " file")
         if kind == "video":
@@ -76,7 +95,7 @@ def pipe(command, *, writing=False):
                 proc.kill()
 
 
-def composite(base, layer, source, frame):
+def composite(base, layer, source, frame, fps=30):
     """Paint one layer over an opaque RGB canvas. Mask coordinates are canvas-relative."""
     w, h = base.size
     if layer["type"] == "image":
@@ -89,8 +108,20 @@ def composite(base, layer, source, frame):
         raw = source.read(w*h*4)
         check(len(raw) == w*h*4, f"Short video at timeline frame {frame}: {layer['file']}")
         top = Image.frombytes("RGBA", base.size, raw)
+        step = frame-layer["start"]
+        if "transition" in layer and step < layer["transition"]["frames"]-1:
+            # Blend two live sources, then apply the incoming mask and opacity.
+            rgb = transition(np.asarray(base), np.asarray(top.convert("RGB")),
+                             step, **layer["transition"])
+            alpha = top.getchannel("A")
+            top = Image.fromarray(rgb)
+            top.putalpha(alpha)
     else:
         top = base.point(lambda value: min(255, round(value*layer["gain"])))
+        if layer.get("effects"):
+            rgb = apply_effects(np.asarray(top), layer["effects"], frame-layer["start"],
+                                layer["end"]-layer["start"], fps)
+            top = Image.fromarray(rgb)
     alpha = top.getchannel("A") if top.mode == "RGBA" else Image.new("L", base.size, 255)
     if "mask" in layer:
         x0, y0, x1, y1 = (round(v*s) for v, s in zip(layer["mask"], (w, h, w, h)))
@@ -142,12 +173,16 @@ def render(doc, root, target):
                         elif layer["type"] == "image":
                             with Image.open(inputs[i]) as image:
                                 sources[i] = image.convert("RGBA")
-                    composite(canvas, layer, sources.get(i), frame)
+                    composite(canvas, layer, sources.get(i), frame, fps)
                     if frame+1 == layer["end"]:
                         sources.pop(i, None)
                         if i in decoders:
                             decoders.pop(i).close()
-                writer.write(canvas.tobytes())
+                if doc.get("effects"):
+                    rgb = apply_effects(np.asarray(canvas), doc["effects"], frame, count, fps)
+                    writer.write(rgb.tobytes())
+                else:
+                    writer.write(canvas.tobytes())
                 if frame % fps == 0 or frame+1 == count:
                     event(status="rendering", completed=frame+1, total=count)
         streams = json.loads(sp.check_output(["ffprobe","-v","error","-of","json",

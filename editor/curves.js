@@ -40,6 +40,49 @@ const presets = {
 }
 const modes = ['auto','ease','linear','hold','bezier',...Object.keys(presets)]
 const clamp = (v,a,b) => Math.min(b,Math.max(a,v))
+// Bounds mirror fxspec.CONTROLS. Effects execute in the Python renderer.
+const effectBounds={
+  directional_blur:{"length":[0,0.25],"angle":[-360,360]},
+  bloom:{"threshold":[0,1],"knee":[0,0.5],"radius":[0.001,0.25],"strength":[0,8]},
+  rgb_split:{"distance":[-0.15,0.15],"angle":[-360,360]},
+  lens:{"strength":[-0.32,0.7]},
+  displacement:{"distance":[-0.35,0.35],"waves":[0.25,32],"phase":[-100,100]},
+  chromatic_aberration:{"strength":[-0.15,0.15]},
+  energy_stroke:{"width":[0.0005,0.05],"halo":[0.001,0.2],"intensity":[0,5],"progress":[0,1],"tail":[0.001,1]},
+  impact_flash:{"strength":[0,1],"decay":[0.005,2]},
+  camera_shake:{"amplitude":[0,0.15],"frequency":[0.1,60],"rotation":[0,25],"decay":[0,40]},
+  grade:{"exposure":[-4,4],"contrast":[0,3],"saturation":[0,3],"temperature":[-1,1],"tint":[-1,1]}
+}
+function validateEffects(stack,frames,check,num){
+  const object=v=>v!==null&&typeof v==='object'&&!Array.isArray(v)
+  const only=(v,allowed)=>object(v)&&Object.keys(v).every(k=>allowed.includes(k))
+  check(Array.isArray(stack)&&stack.length<=128,'Expected up to 128 effects')
+  stack.forEach((item,i)=>{
+    const bad='Invalid effect '+(i+1)
+    check(only(item,['type','start','end','mix','enabled','params'])&&
+      typeof item.type==='string'&&Object.hasOwn(effectBounds,item.type),bad+' type or field')
+    const {type,start=0,end=frames,enabled=true,mix=1,params={}}=item
+    check(Number.isInteger(start)&&Number.isInteger(end)&&start>=0&&start<end&&end<=frames,bad+' range')
+    check(typeof enabled==='boolean',bad+' enabled')
+    const scalar=(v,lo,hi)=>num(v,lo,hi)||(end-start>=2&&only(v,['from','to','ease'])&&
+      num(v.from,lo,hi)&&num(v.to,lo,hi)&&
+      (!('ease' in v)||(modes.includes(v.ease)&&v.ease!=='bezier')))
+    check(scalar(mix,0,1),bad+' mix')
+    const limits=effectBounds[type]
+    const extra={energy_stroke:['path','color'],impact_flash:['color'],camera_shake:['seed']}
+    check(only(params,[...Object.keys(limits),...(extra[type]||[])]),bad+' params')
+    for(const [key,range] of Object.entries(limits)){
+      if(key in params)check(scalar(params[key],...range),bad+' '+key)
+    }
+    const {color,path,seed}=params
+    if('color' in params)check(Array.isArray(color)&&color.length===3&&
+      color.every(c=>Number.isInteger(c)&&num(c,0,255)),bad+' color')
+    if('seed' in params)check(Number.isInteger(seed)&&num(seed,0,4294967295),bad+' seed')
+    if(type==='energy_stroke')check(Array.isArray(path)&&num(path.length,2,256)&&
+      path.every((pt,j)=>Array.isArray(pt)&&pt.length===2&&pt.every(v=>num(v,0,1))&&
+        (!j||pt.some((v,k)=>v!==path[j-1][k]))),bad+' path')
+  })
+}
 function validate(p){
   const check=(ok,msg)=>{if(!ok) throw Error(msg)}
   const num=(v,a,b)=>Number.isFinite(v)&&v>=a&&v<=b
@@ -47,9 +90,11 @@ function validate(p){
   if(p.version==='0.2' && !('speed' in p.tracks)){
     p={...p,version:'0.3',tracks:{...p.tracks,speed:[0,p.frames-1].map(f=>({f,v:1,mode:'linear'}))}}
   }
-  const motion=p.version==='0.4'
+  const fx=p.version==='0.6'
+  const motion=p.version==='0.4'||fx
   check((p.version==='0.3'||motion)&&exact(p,'version width height frames fps samples threshold shutter tracks'+
-    (motion?' interpolation object_shutter cuts':'')),'Open a 0.2–0.4 project. Convert 0.1 with the upgrade command.')
+    (motion?' interpolation object_shutter cuts':'')+(fx?' effects':'')),'Open a 0.2–0.4 or 0.6 shot. Convert 0.1 with the upgrade command.')
+  if(fx)validateEffects(p.effects,p.frames,check,num)
   if(motion){
     check(['motion','nearest'].includes(p.interpolation),'Invalid interpolation')
     check(num(p.object_shutter,0,360)&&(p.interpolation==='motion'||!p.object_shutter),'Invalid object shutter')
