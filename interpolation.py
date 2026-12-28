@@ -117,7 +117,8 @@ def _warp(a, b, t, vector, exposure):
 
 class Sampler:
     """Stream monotone positions with two decoded frames and one cached motion fit."""
-    def __init__(self, stream, size, cuts=()):
+    def __init__(self, stream, size, cuts=(), channels=3):
+        self.channels = channels
         self.stream = stream
         self.w, self.h = size
         self.cuts = set(cuts)
@@ -131,12 +132,12 @@ class Sampler:
     def _read(self):
         if self.eof:
             return None
-        raw = self.stream.read(self.w*self.h*3)
+        raw = self.stream.read(self.w*self.h*self.channels)
         if not raw:
             self.eof = True
             return None
-        check(len(raw) == self.w*self.h*3, "Incomplete RGB frame")
-        return np.frombuffer(raw, dtype=np.uint8).reshape(self.h, self.w, 3)
+        check(len(raw) == self.w*self.h*self.channels, "Incomplete RGB frame")
+        return np.frombuffer(raw, dtype=np.uint8).reshape(self.h, self.w, self.channels)
 
     def sample(self, position, output_frame, exposure=0, mode="motion"):
         index = math.floor(position)
@@ -161,11 +162,18 @@ class Sampler:
                     self.fit = "nearest", None
                 elif index+1 in self.cuts:
                     self.fit = "marked_cut", None
+                elif mode == "dense":
+                    from dense import estimate
+                    self.fit = estimate(self.a[...,:3],self.b[...,:3])
                 else:
                     self.fit = _motion(self.a, self.b)
             kind, vector = self.fit
             if vector is not None:
-                frame = _warp(self.a, self.b, t, vector, exposure)
+                if kind == "dense":
+                    from dense import interpolate
+                    frame = interpolate(self.a,self.b,t,vector)
+                else:
+                    frame = _warp(self.a, self.b, t, vector, exposure)
                 token = (position, exposure) if exposure else position
                 self.counts["interpolated"] += int(bool(t))
                 self.counts["object_blurred"] += int(bool(exposure))

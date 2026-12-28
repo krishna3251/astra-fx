@@ -1,4 +1,4 @@
-"""Offline 0.5–0.9 layer compositor. All in/out times use integer project frames."""
+"""Offline 0.5–1.0 layer compositor. All in/out times use integer project frames."""
 import argparse
 from contextlib import ExitStack, contextmanager
 import json
@@ -17,21 +17,28 @@ from fxspec import validate_stack, validate_transition
 from PIL import Image, ImageChops, ImageDraw
 
 import soundmix
+import looks
+import passes
+import typography
 import stage
 from astra import event
 from motion import check, number
 
 
 def validate(doc):
-    check(isinstance(doc, dict) and doc.get("version") in ("0.5","0.6","0.7","0.8","0.9"),
-          "Expected a 0.5–0.9 timeline")
+    check(isinstance(doc, dict) and doc.get("version") in ("0.5","0.6","0.7","0.8","0.9","1.0"),
+          "Expected a 0.5–1.0 timeline")
     fx = doc["version"] != "0.5"
-    spatial = doc["version"] in ("0.7","0.8","0.9")
+    spatial = doc["version"] in ("0.7","0.8","0.9","1.0")
     fields = {"version", "width", "height", "fps", "frames", "audio", "layers"}
-    modern = doc["version"] == "0.9"
+    studio = doc["version"]=="1.0"
+    modern = studio or doc["version"]=="0.9"
+    if studio and "look" in doc:
+        looks.validate(doc["look"])
+        fields.add("look")
     if modern and "beats" in doc:
         fields.add("beats")
-    if doc["version"] in ("0.8","0.9") and "mix" in doc:
+    if doc["version"] in ("0.8","0.9","1.0") and "mix" in doc:
         fields.add("mix")
     check(set(doc) == (fields | {"effects"} if fx else fields), "Invalid timeline fields")
     for key, lo, hi in (("width", 64, 3840), ("height", 64, 3840),
@@ -53,16 +60,28 @@ def validate(doc):
         kind = layer.get("type")
         fields = {"video": {"file", "in"}, "image": {"file", "from", "to"},
                   "adjustment": {"gain"}}
+        if studio:
+            fields["text"] = {"body","position","size"}
         if spatial:
             fields.update(scene={"file"},sequence={"file"})
         check(isinstance(kind, str) and kind in fields, msg)
         required = {"type", "start", "end", "opacity"} | fields[kind]
         optional = {"mask"}
+        if studio and kind=="text":
+            optional.update({"font","color","tracking","stagger","enter","exit","unit","style",
+                             "ease","stroke","outline","shadow"})
+        if studio and kind=="video":
+            optional.update({"flow","roto"})
+            passes.validate(layer)
+        if studio and kind=="adjustment":
+            optional.add("look")
+            if "look" in layer:
+                looks.validate(layer["look"])
         if modern:
             optional.add("follow")
             if "follow" in layer:
                 check(isinstance(layer["follow"],str) and layer["follow"].strip()
-                      and (kind=="image" or isinstance(layer.get("mask"),dict)),
+                      and (kind in ("image","text") or isinstance(layer.get("mask"),dict)),
                       "Tracking requires a still or a compound mask")
         if fx and kind == "video":
             optional.add("transition")
@@ -85,6 +104,8 @@ def validate(doc):
         if kind == "video":
             check(type(layer["in"]) is int and 0 <= layer["in"] <= 2**31-doc["frames"]-1,
                   msg + " source in")
+        elif kind == "text":
+            typography.validate(layer)
         elif kind == "image":
             for key in ("from", "to"):
                 point = layer[key]
@@ -132,6 +153,10 @@ def composite(base, layer, source, frame, fps=30, offset=(0,0)):
         top = Image.new("RGBA", base.size)
         if offset is not None:
             top.paste(source,tuple(round(a+b) for a,b in zip(xy,offset)))
+    elif layer["type"]=="text":
+        if offset is None:
+            return
+        top = source.draw(base.size,frame-layer["start"],offset)
     elif layer["type"] in ("scene","sequence"):
         file = source/f"{frame-layer['start']:05}.png"
         check(file.resolve().is_relative_to(source), "External pass frame")
@@ -139,9 +164,12 @@ def composite(base, layer, source, frame, fps=30, offset=(0,0)):
             check(image.mode == "RGBA" and image.size == base.size, "Pass must match canvas RGBA")
             top = image.copy()
     elif layer["type"] == "video":
-        raw = source.read(w*h*4)
-        check(len(raw) == w*h*4, f"Short video at timeline frame {frame}: {layer['file']}")
-        top = Image.frombytes("RGBA", base.size, raw)
+        if isinstance(source,passes.Video):
+            top = source.frame()
+        else:
+            raw = source.read(w*h*4)
+            check(len(raw) == w*h*4, f"Short video at timeline frame {frame}: {layer['file']}")
+            top = Image.frombytes("RGBA", base.size, raw)
         step = frame-layer["start"]
         if "transition" in layer and step < layer["transition"]["frames"]-1:
             # Blend two live sources, then apply the incoming mask and opacity.
@@ -156,6 +184,8 @@ def composite(base, layer, source, frame, fps=30, offset=(0,0)):
             rgb = apply_effects(np.asarray(top), layer["effects"], frame-layer["start"],
                                 layer["end"]-layer["start"], fps)
             top = Image.fromarray(rgb)
+        if "look" in layer:
+            top = Image.fromarray(looks.apply(np.asarray(top),layer["look"],frame,source))
     if offset is None:
         return  # Video still advances when a target disappears.
     alpha = top.getchannel("A") if top.mode == "RGBA" else Image.new("L", base.size, 255)
@@ -173,12 +203,15 @@ def composite(base, layer, source, frame, fps=30, offset=(0,0)):
     base.paste(top.convert("RGB"), (0,0), alpha)
 
 
-def render(doc, root, target):
+def render(doc, root, target, preview=False):
     doc = validate(doc)
     root = root.resolve()
     check(target.suffix.lower() == ".mp4" and not target.exists(), "Use a new MP4 path")
     w, h, fps, count = (doc[k] for k in ("width","height","fps","frames"))
     common = ["ffmpeg","-nostdin","-v","error","-xerror","-threads","2","-filter_threads","1"]
+    def lut(spec):
+        return looks.cube(Path(asset(root,spec["lut"]))) if "lut" in spec else None
+    final_lut = lut(doc.get("look",{}))
     audio = doc["audio"]
     inputs = [asset(root, layer["file"]) if "file" in layer else None for layer in doc["layers"]]
     tracks = {i:analyze.load_track(Path(asset(root,layer["follow"])),w,h,fps,
@@ -212,7 +245,11 @@ def render(doc, root, target):
         if audio:
             enc += ["-i",str(audio),"-map","0:v:0","-map","1:a:0","-af",
                     "asetpts=PTS-STARTPTS,apad","-c:a","aac","-b:a","192k"]
-        enc += ["-t",str(count/fps),"-c:v","libx264","-threads","2","-crf","16",
+        ratio = min(1,640/max(w,h)) if preview else 1
+        ow,oh = (2*round(v*ratio/2) for v in (w,h))
+        if ratio<1:
+            enc += ["-vf",f"scale={ow}:{oh}"]
+        enc += ["-t",str(count/fps),"-c:v","libx264","-threads","2","-crf","21" if preview else "16",
                 "-pix_fmt","yuv420p","-movflags","+faststart",str(temp)]
         with pipe(enc, writing=True) as writer, ExitStack() as stack:
             sources, decoders = {}, {}
@@ -222,7 +259,16 @@ def render(doc, root, target):
                     if not layer["start"] <= frame < layer["end"]:
                         continue
                     if frame == layer["start"]:
-                        if layer["type"] == "video":
+                        if layer["type"]=="text":
+                            font = asset(root,layer["font"]) if "font" in layer else None
+                            sources[i] = typography.Title(layer,font)
+                        elif layer["type"]=="adjustment" and "look" in layer:
+                            sources[i] = lut(layer["look"])
+                        elif layer["type"]=="video" and ("flow" in layer or "roto" in layer):
+                            decoders[i] = stack.enter_context(ExitStack())
+                            sources[i] = decoders[i].enter_context(
+                                passes.open_video(layer,root,inputs[i],(w,h),fps,pipe))
+                        elif layer["type"] == "video":
                             start = layer["in"]
                             end = start + layer["end"] - layer["start"]
                             vf = (f"fps={fps},trim=start_frame={start}:end_frame={end},"
@@ -241,20 +287,24 @@ def render(doc, root, target):
                     offset = tracks[i][frame-layer["start"]] if i in tracks else (0,0)
                     composite(canvas, layer, sources.get(i), frame, fps, offset)
                     if frame+1 == layer["end"]:
-                        sources.pop(i, None)
+                        source = sources.pop(i, None)
+                        if isinstance(source,passes.Video):
+                            event(status="sampling",layer=i,**source.sampler.counts,
+                                  reasons=dict(source.sampler.reasons))
                         if i in decoders:
                             decoders.pop(i).close()
+                rgb = np.asarray(canvas)
                 if doc.get("effects"):
-                    rgb = apply_effects(np.asarray(canvas), doc["effects"], frame, count, fps)
-                    writer.write(rgb.tobytes())
-                else:
-                    writer.write(canvas.tobytes())
+                    rgb = apply_effects(rgb,doc["effects"],frame,count,fps)
+                if doc.get("look"):
+                    rgb = looks.apply(rgb,doc["look"],frame,final_lut)
+                writer.write(rgb.tobytes())
                 if frame % fps == 0 or frame+1 == count:
                     event(status="rendering", completed=frame+1, total=count)
         streams = json.loads(sp.check_output(["ffprobe","-v","error","-of","json",
                     "-show_entries","stream=codec_type,width,height,nb_frames,duration",str(temp)]))["streams"]
         video = streams[0]
-        check((video["width"],video["height"],int(video["nb_frames"])) == (w,h,count),
+        check((video["width"],video["height"],int(video["nb_frames"])) == (ow,oh,count),
               "Timeline output mismatch")
         if audio:
             check(len(streams) == 2 and streams[1]["codec_type"] == "audio" and

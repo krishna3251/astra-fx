@@ -1,12 +1,102 @@
-# Astra FX · Tracking and rhythm 0.9
+# Astra FX · 1.0
 
-**New chat or coding session?** [Start here](START-HERE.md) on the [v0.9 development branch](https://github.com/krishna3251/astra-fx/tree/dev/v09-motion-a1dc204). Read all tracked Markdown before acting on a task. Use `python context.py` to print the documents, including subfolders. The [project plan](Astra-FX-Plan.md) records progress and the [agent instructions](AGENTS.md) cover optional choices. Use only generated media for development.
+**New chat or coding session?** [Start here](START-HERE.md) on the [v1.0 development branch](https://github.com/krishna3251/astra-fx/tree/dev/v10-engine-0b152dd). Read all tracked Markdown before acting on a task. Use `python context.py` to print the documents, including subfolders. The [project plan](Astra-FX-Plan.md) records progress and the [agent instructions](AGENTS.md) cover optional choices. Use only generated media for development.
 
 An offline motion graph editor, single-shot video renderer and separate timeline compositor. People and coding agents can edit the same JSON project. No After Effects install, paid plugin or model API is needed.
 
+## Astra FX 1.0
+
+Both Codex and Claude can use the same local command line or optional MCP tools. The browser graph editor still edits single-shot motion curves. The 1.0 features run in the timeline renderer. Use generated inputs only during preparation.
+
+### Run Tidal
+
+Install Python 3.10+, FFmpeg with libx264 and AAC, and ffprobe. In a virtual environment at the repository root, run
+
+```sh
+python -m pip install -r requirements.txt
+python engine.py capabilities
+python engine.py demo local/tidal
+```
+
+Use a fresh directory. [tidal.py](tidal.py) draws a moving koi and makes synthetic water sounds. The demo copies [tidal.json](tidal.json) beside the generated inputs, renders a preview, exports transparent frames, renders the final video and checks the output. The renderer receives the encoded fish clip. Only the verifier uses the known outline to measure accuracy.
+
+- **Astra-FX-v10-Tidal.mp4** shows the finished six-second composite.
+- **Astra-FX-v10-Breakdown.mp4** shows the 12 fps source, estimated matte, 24 fps cutout and final grade together.
+- **alpha/pass.json** describes a reusable 24 fps RGBA sequence. Layer numbers and frame numbers start at zero.
+
+### Shared agent interface
+
+These commands operate on the generated project. To make changes, copy its JSON beside the original and use a fresh output path for every revision.
+
+```sh
+python engine.py validate local/tidal/tidal.json
+python engine.py sample local/tidal/tidal.json --frame 65
+python engine.py preview local/tidal/tidal.json local/tidal/check.mp4
+python engine.py pass local/tidal/tidal.json local/tidal/cutout --layer 3
+python engine.py render local/tidal/tidal.json local/tidal/take-2.mp4
+```
+
+Each stdout event is one JSON object. Check the exit status and the final event. Validation checks structure. Rendering additionally checks local inputs, frame counts and available tools. The revision identifies the canonical JSON using SHA-256. It excludes asset contents, installed fonts and software versions. A capability flag reports executable discovery only. On a timeline, preview uses the original processing geometry and downsizes the encoded result to at most 640 pixels on the long side. This preserves pixel measurements but does not eliminate flow analysis time.
+
+The same actions handle legacy single-shot JSON, 0.5–1.0 timelines and 0.7 Blender scene JSON. For a shot, append `--source generated.mp4` to preview or render. For a Blender scene, the destination is a new directory of PNGs. Use the existing analysis, sound indexing and licensed-host commands below for those specialized operations.
+
+#### Optional local MCP server
+
+Install `python -m pip install -r requirements-mcp.txt` in a local environment. Configure a stdio client to launch that environment's Python executable with the absolute path to [agent_server.py](agent_server.py), then `--root` and a trusted local project directory. For example, to serve the demo directory from a shell at the repository root, run
+
+```sh
+python agent_server.py --root local/tidal
+```
+
+The process waits for MCP messages on stdin. Use the following tool names in clients that support local stdio. No service is hosted or installed in an account by this repository.
+
+| Tool | Example arguments |
+| --- | --- |
+| `capabilities` | `{}` |
+| `inspect_project` | `{"project":"tidal.json","frame":65}` |
+| `render_project` | `{"project":"tidal.json","mode":"preview","output":"draft-2.mp4"}` |
+| `export_pass` | `{"project":"tidal.json","layer":3,"output":"alpha-2"}` |
+
+Omit frame for validation. Use mode `render` for final output. Tool paths resolve under the selected root. Use only trusted projects and media. This adapter is a local process, with no remote transport or account pairing. A session with only GitHub read access still needs a runtime for rendering.
+
+### Rotoscoping and optical flow
+
+A 1.0 timeline accepts the 0.9 layer format plus optional `roto` and `flow` objects on each video. Each can be used independently. The following layer takes 12 fps footage into a 24 fps timeline.
+
+```json
+{
+  "type":"video", "file":"koi.mp4", "start":0, "end":144, "in":0, "opacity":1,
+  "flow":{"rate":12,"speed":1,"cuts":[]},
+  "roto":{"threshold":34,"softness":12,"feather":0.6,"min_area":0.00012,"max_hole":0.00045}
+}
+```
+
+- **Automatic matte** — With `"roto":{}`, the renderer estimates a static background from up to 15 evenly spaced frames. It needs at least three source frames and a background visible most of the time at each pixel. Supply `"plate":"empty.png"` inside roto to use a clean background at canvas size instead. Apply this per shot. Camera moves, shadows, stationary subjects, transparency and similar foreground/background colors can cause errors. This is foreground extraction for a locked camera. It does not infer semantic identity or fine hair.
+- **Edge controls** — Threshold and softness use RGB byte units. Feather and closing radius `close` are in pixels. The `min_area` and `max_hole` controls are fractions of the canvas. The latter fills small enclosed gaps only and defaults to zero. `largest` selects the largest component. `invert` selects its complement. Existing source alpha is multiplied by the matte. Export a pass to inspect or reuse it before masks, transitions, opacity and color grading.
+- **Dense motion** — Set `rate` to the source decode grid in fps. The layer's `in` and local cut indices use that grid. Source position is `in + local_frame * rate * speed / project_fps`. A speed of 0.5 gives half speed. Each listed cut is the first local frame of the next shot. Sampling logs distinguish interpolated frames, repeats and fallback reasons. A missing last neighbor holds the final available sample.
+- **Limits** — [dense.py](dense.py) estimates forward and backward motion in a coarse-to-fine pyramid capped at a 320-pixel long side. It checks local consistency, favors one source in unreliable regions and falls back at cuts. Rapid motion, occlusions, noise and very small features can still cause distortions. Set cuts explicitly for ambiguous changes. Use separate layers at hard cuts for automatic plate estimation. The legacy single-shot sampler keeps its original translation model.
+
+### Cinematic grading and motion typography
+
+Put `look` at the top of the timeline after effects, or on a masked adjustment layer after its gain and effects. The following example applies a look to 8-bit SDR RGB.
+
+```json
+{"preset":"teal_amber","mix":0.68,"grain":0.009,"vignette":0.38}
+```
+
+- Select `neutral`, `teal_amber`, `faded_print`, `silver` or `moonlight`. Adjust exposure, contrast, saturation, temperature, tint and lift. Shadows and highlights use three signed RGB offsets each. Grain is seeded by frame. Set mix to zero for a pixel-exact bypass before encoding.
+- An optional `lut` points to a local 3D .cube file with 2–65 samples per axis and red changing fastest. The engine interpolates all eight neighboring colors and honors DOMAIN_MIN and DOMAIN_MAX. Apply LUTs designed for the input color space. There is no automatic log or HDR conversion.
+- For animated text, put the text layer below a foreground cutout to make the subject pass in front. Put it above to keep it readable. Use one layer per line. Position is the normalized center. Size, tracking and stroke use pixels. Color and outline use RGB bytes. Set `shadow` from 0 to 1. Use a project-relative TTF or OTF path in `font` for repeatable typography across machines.
+- Choose unit `letter`, `word` or `line`. Styles are `rise`, `slide`, `cascade`, `pop` and `fade`. Enter, stagger and exit use frame counts and must fit the layer. The `ease` field accepts named motion modes except custom Bézier. Text supports masks, beat-relative layer timing and 0.9 follow tracks. Letter mode splits Unicode code points. Prefer line mode for joined scripts.
+
+```json
+{"type":"text","body":"TIDAL","size":110,"position":[0.5,0.5],"unit":"letter",
+ "style":"cascade","enter":18,"stagger":3,"exit":12,"start":0,"end":96,"opacity":1}
+```
+
 ## Tracking and rhythm 0.9
 
-Use Python 3.10+, NumPy, Pillow, FFmpeg with libx264 and AAC, and ffprobe. All of the new features work in timeline JSON and the CLI. The browser graph editor handles individual shots. Blender and After Effects are optional for this example. Keep development synthetic.
+Use Python 3.10+, NumPy, SciPy, Pillow, FFmpeg with libx264 and AAC, and ffprobe. All of the new features work in timeline JSON and the CLI. The browser graph editor handles individual shots. Blender and After Effects are optional for this example. Keep development synthetic.
 
 ```sh
 python -m pip install -r requirements.txt
@@ -220,7 +310,7 @@ The outgoing curve menu includes these presets. Each one scales to the distance 
 
 ## Run from a terminal
 
-Use Python 3.10+ with NumPy and Pillow, plus FFmpeg and ffprobe on PATH. Use an FFmpeg build with libx264 and AAC. From a clone, activate a Python virtual environment, then run
+Use Python 3.10+ with NumPy, SciPy and Pillow, plus FFmpeg and ffprobe on PATH. Use an FFmpeg build with libx264 and AAC. From a clone, activate a Python virtual environment, then run
 
 ```sh
 python -m pip install -r requirements.txt

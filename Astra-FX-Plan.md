@@ -2,7 +2,7 @@
 
 Use [START-HERE.md](START-HERE.md) at the start of each session. This plan travels with the code. Inspect the selected revision for newer work before choosing a task.
 
-## Progress on dev/v09-motion-a1dc204
+## Progress on dev/v10-engine-0b152dd
 
 - **v0.3** introduced editable motion curves, linked handles, retiming and the single-shot browser editor. The original GitHub baseline was [3fa1f7d](https://github.com/krishna3251/astra-fx/commit/3fa1f7d518a6aa5d773acbf42468ee123079dd5c).
 - **v0.4** implements fractional sampling, motion interpolation with a nearest-frame fallback, cut protection and independent object blur. One translation per frame pair limits complex motion. Preserve legacy projects.
@@ -15,6 +15,9 @@ Use [START-HERE.md](START-HERE.md) at the start of each session. This plan trave
 - **Native gap** remains open. The ExtendScript and command interactions used test doubles, including missing effects, mismatched receipts and rejected renders. The local worker reported missing aerender as expected. No commercial effect, transfer bridge or private inventory was verified.
 - **v0.9** builds on [a1dc204](https://github.com/krishna3251/astra-fx/commit/a1dc20455b190365ce12b1dbf08583ad0f0c879c). Compound animated masks, tracked graphics and masks, beat-relative cues and six transition presets run in the timeline. See the [0.9 guide](README.md#tracking-and-rhythm-09).
 - **v0.9 synthetic checks** passed 88 Python tests and the Node editor handlers. Two independent runs produced byte-identical MP4s here. The demo used a 12-second generated flight at 768×432 and 24 fps. The selected balloon patch matched all 72 expected centers. The 24 beat markers at 120 BPM survived encoding at the expected frames. Additional tests cover occlusion and recovery, noisy pulses, missing hits, quieter subdivisions, compositing and the endpoints of all six transitions. This fixed-template tracker estimates screen translation only. Beat fitting assumes steady tempo.
+- **v1.0** builds on [0b152dd](https://github.com/krishna3251/astra-fx/commit/0b152ddb522c9cc5d0edf2d6b512c9fa10b7beea). The timeline adds automatic foreground extraction, bidirectional optical flow, SDR looks with 3D LUT support and animated text. See the [shared CLI and local MCP interface](README.md#shared-agent-interface).
+- **v1.0 synthetic checks** passed 108 Python tests and the Node editor checks. A local SDK client exercised the MCP server for validation, frame inspection, preview, final output and RGBA export. Live Claude and Codex account configuration remains untested. A separate 0.4 shot rendered successfully through the same CLI.
+- **Tidal results** cover a 768×432 synthetic clip with 72 source frames, 144 output frames and six seconds of stereo audio. The renderer produced 71 interpolated frames and one end hold. For frames with more than 2,000 foreground pixels, average mask intersection over union was 95.3% on 70 source frames and 92.7% on 70 interpolated frames. The final held frame scored 69.6% against ongoing motion and was measured separately. These results cover this fixture only. A locked camera, background visibility and distinct foreground colors matter. Detailed hair and moving cameras remain unverified.
 - **Agent workflow** includes pause, freeze and JSON reload fixes plus 15 optional synthetic demo settings. See `python demo.py --list`. Use the same workflow in a new account without prior conversation history.
 - **Open checks** include independent readback of JSON downloaded to disk in a live browser. Simulated handler tests and in-memory reloads are separate evidence. Live native rendering and private asset review remain open.
 
@@ -30,9 +33,10 @@ Only implement requested work. For open-ended development, offer the next releva
 | v0.7 · 3D text | Drive Blender from project data. Support actual extruded text, camera transforms, lighting, depth, occlusion and transparent passes. | An original title passes behind a moving test shape with matching perspective. Preview and final agree on frame timing. |
 | v0.8 · Audio and host support | Index approved audio assets, add cue points, gain, fades and a limiter. Add an optional After Effects worker for genuine plugins on a compatible licensed host. | Verify each audio asset decodes. Isolated synthetic jobs show that each required effect actually changes the intended region. Missing host features must produce an explicit failure. |
 | v0.9 · Tracking and rhythm | Animate and combine masks, follow a selected subject, estimate beats and apply transitions. | Recover a hidden target, validate tracked color isolation, check encoded timing and preserve transition endpoints. |
+| v1.0 · Shared engine | Extract foreground, interpolate per-pixel motion, grade, animate text and expose shared commands. | Measure a known silhouette and opposing motion, verify audio and run MCP round trips. |
 | Integration | Add reproducible presets, a command-line capability report, revision IDs and optional private Cutview progress. | Both agents can open the same JSON, change one property and reproduce the expected values and timing. No uploads or cross-account sharing by default. |
 
-Next, run isolated native tests on the licensed host and confirm the exact scope of each suite. Review evidence before real-media work. The 8-bit CPU effects and the synthetic sound bank do not establish commercial plugin compatibility or inventory approval.
+Next, test moving-camera scenes, occlusion boundaries and fine foreground details using generated footage. Run isolated native tests on the licensed host and confirm the exact scope of each suite. Review evidence before real-media work. The 8-bit CPU effects and the synthetic sound bank do not establish commercial plugin compatibility or inventory approval.
 
 ## Real media and inventory
 

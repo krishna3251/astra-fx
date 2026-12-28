@@ -4,7 +4,7 @@ This branch contains the engine, examples, tests and project instructions. A fre
 
 ## One prompt for a new chat
 
-> Use https://github.com/krishna3251/astra-fx/tree/dev/v09-motion-a1dc204. Read START-HERE.md and every tracked Markdown file on this branch, including subfolders. Follow the project rules and use only synthetic media. My task is to run python flight.py in a checkout with FFmpeg and the Python dependencies. Verify the 288 frames, subject track, beat markers and transitions, then share the synthetic MP4. Leave real media untouched.
+> Use https://github.com/krishna3251/astra-fx/tree/dev/v10-engine-0b152dd. Read START-HERE.md and every tracked Markdown file on this branch, including subfolders. Follow the project rules and use only synthetic media. My task is to run python engine.py demo local/tidal in a checkout with FFmpeg and the Python dependencies. Choose a fresh directory if needed. Report actual interpolation and fallback counts, matte overlap and audio timing. Share the synthetic final MP4 and breakdown. Leave real media untouched.
 
 Replace the task with your own. For an interactive run, try “Show the current values and ask what I want to change.” For development, try “Add an automated camera round-trip check for the scene-transfer bridge on a new branch.”
 
@@ -26,6 +26,6 @@ python -m pip install -r requirements.txt
 python demo.py --list
 ```
 
-For the example prompt, run `python flight.py`. See the [tracking and rhythm guide](README.md#tracking-and-rhythm-09) for controls and example projects. The separate `python demo.py` command generates the older motion and layer examples. For performance and feature work run `python -m unittest -v` and `node test_editor.js`.
+For the example prompt, run `python engine.py demo local/tidal`. See the [1.0 guide](README.md#astra-fx-10) and [shared agent interface](README.md#shared-agent-interface) for controls and example projects. The separate `python demo.py` command generates the older motion and layer examples. For performance and feature work run `python -m unittest -v` and `node test_editor.js`.
 
 Real media editing stays blocked during preparation. The private inventory is optional for synthetic development. See the plan for evidence and review requirements.
