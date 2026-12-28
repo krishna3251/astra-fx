@@ -1,10 +1,10 @@
 'use strict'
 const $=id=>document.getElementById(id)
 const video=document.querySelector('video')
-const labels={zoom:'Zoom',x:'Position X',y:'Position Y',roll:'Rotation',shake:'Shake',glow:'Glow'}
-const colors=['#bfa4ff','#73d9ef','#89d9a1','#ffb685','#ff8ba5','#f6de8b']
-let doc=structuredClone(demo),name='Push',track='zoom',index=2,frame=45,velocity=false
-let drag=null,playing=false,start=0,undo=[],redo=[],dirty=false,mediaURL=null
+const labels={zoom:'Zoom',x:'Position X',y:'Position Y',roll:'Rotation',shake:'Shake',glow:'Glow',speed:'Playback speed'}
+const colors=['#bfa4ff','#73d9ef','#89d9a1','#ffb685','#ff8ba5','#f6de8b','#77e6d4']
+let doc=structuredClone(demo),name='Ramp',track='zoom',index=1,frame=20,velocity=false
+let animationId,drag=null,playing=false,start=0,undo=[],redo=[],dirty=false,mediaURL=null
 const keys=()=>doc.tracks[track]
 const fmt=v=>Number(v.toFixed(5))
 const rounded=v=>Number(v.toFixed(7))
@@ -41,7 +41,14 @@ for(const [n,label] of Object.entries(labels)){
   }
   $('channels').append(el)
 }
+let sourceAt
 function refresh(){
+  sourceAt=timeMap(doc.tracks.speed)
+  const required=sourceAt(doc.frames-1)/doc.fps
+  const short=mediaURL && video.duration<=required
+  $('extent').textContent=short?'Clip too short':'Last sample '+required.toFixed(3)+'s'
+  $('extent').classList.toggle('short',Boolean(short))
+
   $('title').textContent=name
   $('meta').textContent=doc.width+' × '+doc.height+'  ·  '+doc.fps+' fps  ·  '+(doc.frames/doc.fps).toFixed(2)+' s'
   $('seek').max=doc.frames-1
@@ -61,14 +68,19 @@ function refresh(){
   ;[$('value').min,$('value').max]=bounds[track]
   $('mode').value=k.mode
   $('mode').disabled=last
+  $('link').disabled=!index||last||k.mode==='hold'||ks[index-1]?.mode==='hold'
+  $('link').textContent=k.linked?'Unlink':'Link handles'
+  $('link').classList.toggle('active',Boolean(k.linked))
   $('velocity').classList.toggle('active',velocity)
   $('curve').classList.toggle('active',!velocity)
-  $('help').textContent=velocity?'Signed velocity in units per second. Switch to Value to edit keys. Hold jumps have no finite velocity.':
+  $('help').textContent=track==='speed'&&!velocity?
+    '1× is real time. Set a 0× Hold segment to freeze. Source time follows the area under this curve.':velocity?'Signed velocity in units per second. Switch to Value to edit keys. Hold jumps have no finite velocity.':
     'Drag diamonds to move keys. Drag round handles to shape the next segment. Click the grid to scrub. Space plays.'
   draw()
   seek(frame)
 }
 function pause(){
+  if(playing)cancelAnimationFrame(animationId)
   playing=false
   video.pause()
   $('play').textContent='▶'
@@ -79,8 +91,9 @@ function play(){
   start=performance.now()-1000*frame/doc.fps
   playing=true
   $('play').textContent='Ⅱ'
-  if(mediaURL)video.play().catch(()=>say('Video playback unavailable'))
-  requestAnimationFrame(tick)
+  // The project clock drives video time. Seek for stops, use playback rate for smooth runs.
+  syncVideo(frame)
+  animationId=requestAnimationFrame(tick)
 }
 function tick(now){
   if(!playing)return
@@ -91,18 +104,32 @@ function tick(now){
     return
   }
   seek(Math.floor(t))
-  requestAnimationFrame(tick)
+  animationId=requestAnimationFrame(tick)
+}
+function syncVideo(f){
+  if(!mediaURL||!video.readyState)return
+  const seconds=sourceAt(f)/doc.fps
+  const rate=sample(doc.tracks.speed,f)[0]
+  if(!playing||rate<.25||rate>4){
+    video.pause()
+    video.currentTime=seconds
+    return
+  }
+  if(Math.abs(video.currentTime-seconds)>.045)video.currentTime=seconds
+  video.playbackRate=rate
+  if(video.paused&&seconds<video.duration)video.play().catch(()=>{})
 }
 function seek(f){
   frame=clamp(Math.round(f),0,doc.frames-1)
   $('seek').value=frame
   $('clock').textContent='F '+String(frame).padStart(3,'0')+' / '+(doc.frames-1)
-  if(mediaURL&&(!playing||Math.abs(video.currentTime-frame/doc.fps)>.1))video.currentTime=frame/doc.fps
+  syncVideo(frame)
+  $('timemap').textContent='Source '+(sourceAt(frame)/doc.fps).toFixed(3)+'s · '+sample(doc.tracks.speed,frame)[0].toFixed(2)+'×'
   const val={}
   for(const n in labels){
     const [v,speed]=sample(doc.tracks[n],frame)
     val[n]=v
-    $('read-'+n).textContent=fmt(v)
+    $('read-'+n).textContent=n==='speed'?v.toFixed(3)+'×':fmt(v)
     if(track===n)$('speed').textContent=fmt(speed*doc.fps)+' /s'
   }
   const t=frame/doc.fps, m=Math.min(doc.width,doc.height)*val.shake
@@ -119,20 +146,58 @@ $('curve').onclick=()=>{velocity=false;refresh()}
 $('velocity').onclick=()=>{velocity=true;refresh()}
 function setMode(k,m,i){
   if(m==='bezier')k.cp=handles(keys(),i)
-  else delete k.cp
+  else{
+    delete k.cp
+    delete k.linked
+    if(keys()[i+1])delete keys()[i+1].linked
+  }
   k.mode=m
 }
 $('mode').onchange=e=>{historyPoint();setMode(keys()[index],e.target.value,index);refresh()}
+$('link').onclick=()=>{
+  if($('link').disabled)return
+  historyPoint()
+  const ks=keys(), k=ks[index]
+  if(k.linked)delete k.linked
+  else{
+    for(const i of [index-1,index])setMode(ks[i],'bezier',i)
+    k.linked=true
+    align(ks,index,linkedSlopes(ks,index)[1],bounds[track])
+  }
+  velocity=false
+  refresh()
+}
+$('ramp').onchange=e=>{
+  const choice=e.target.value
+  if(!choice)return
+  e.target.value=''
+  const end=doc.frames-1
+  if(end<4&&choice!=='reset')return say('Use at least five frames')
+  historyPoint()
+  track='speed'
+  velocity=false
+  const a=Math.max(1,Math.round(end/4))
+  // Symmetric easing gives unit average speed for both alternating ramps.
+  const points={
+    reset:[[0,1],[end,1]],
+    dip:[[0,1],[a,.4],[end-a,1.6],[end,1]],
+    rush:[[0,1],[a,1.6],[end-a,.4],[end,1]],
+    freeze:[[0,1],[a,0],[end-a,0],[end,1]]
+  }[choice]
+  doc.tracks.speed=points.map(([f,v])=>({f,v,mode:'sine'}))
+  index=choice==='reset'?0:1
+  frame=keys()[index].f
+  refresh()
+}
 function addKey(){
   if($('add').disabled)return
+  const next=structuredClone(keys())
+  let selected
+  try{selected=splitKey(next,frame,bounds[track])}
+  catch(error){alert(error.message);return}
   historyPoint()
-  const ks=keys(),i=segment(ks,frame),a=ks[i]
-  const v=clamp(rounded(sample(ks,frame)[0]),...bounds[track])
-  // A new key starts a new smooth curve. Keep a hold or linear section intact.
-  const mode=['linear','hold'].includes(a.mode)?a.mode:'auto'
-  setMode(a,mode,i)
-  ks.splice(i+1,0,{f:frame,v,mode})
-  index=i+1
+  doc.tracks[track]=next
+  index=selected
   velocity=false
   refresh()
 }
@@ -140,14 +205,21 @@ $('add').onclick=addKey
 $('remove').onclick=()=>{
   if($('remove').disabled)return
   historyPoint()
+  delete keys()[index-1].linked
+  delete keys()[index+1].linked
   keys().splice(index,1)
   index--
   refresh()
 }
 function move(f,v){
   const ks=keys(),k=ks[index]
+  const slopes=[]
+  for(const i of [index-1,index,index+1]){
+    if(ks[i]?.linked)slopes.push([i,linkedSlopes(ks,i)[1]])
+  }
   if(index&&index<ks.length-1)k.f=clamp(Math.round(f),ks[index-1].f+1,ks[index+1].f-1)
   k.v=clamp(rounded(v),...bounds[track])
+  for(const [i,s] of slopes)align(ks,i,s,bounds[track])
   frame=k.f
   refresh()
 }
@@ -197,6 +269,11 @@ function draw(){
   svg+='<path d="'+path+'L'+R+' '+B+'H'+L+'Z" fill="url(#wash)"/><path d="'+path+'" stroke="var(--accent)" stroke-width="2.5" fill="none"/>'
   svg+='<g id="cursor" transform="translate('+x(frame)+' 0)" pointer-events="none">'+line(0,T,0,B,'#ff9877')+'<path fill="#ff9877" d="M-5 9h10v8l-5 6-5-6Z"/></g>'
   if(!velocity){
+    if(index>0&&ks[index-1].mode!=='hold'){
+      const a=ks[index-1],b=ks[index],c=handles(ks,index-1)
+      const X=x(a.f+(b.f-a.f)*c[2]),Y=y(c[3])
+      svg+=line(x(b.f),y(b.v),X,Y,'#a2d9ed')+'<circle data-cp="in" cx="'+X+'" cy="'+Y+'" r="6" stroke="#a2d9ed" stroke-width="2" fill="#242335"/>'
+    }
     if(index<ks.length-1&&ks[index].mode!=='hold'){
       const a=ks[index],b=ks[index+1],c=handles(ks,index)
       for(const j of [0,2]){
@@ -232,10 +309,13 @@ plot.onpointermove=e=>{
     drag.moved=true
   }
   if(drag.key!==undefined)return move(f,v)
-  const a=keys()[index],b=keys()[index+1],j=+drag.cp
-  if(a.mode!=='bezier')setMode(a,'bezier',index)
+  const i=drag.cp==='in'?index-1:index, j=drag.cp==='in'?2:+drag.cp
+  const a=keys()[i],b=keys()[i+1]
+  if(a.mode!=='bezier')setMode(a,'bezier',i)
   a.cp[j]=clamp(rounded((f-a.f)/(b.f-a.f)),j?a.cp[0]:.01,j ? .99 : a.cp[2])
   a.cp[j+1]=clamp(rounded(v),...bounds[track])
+  const joint=j?i+1:i
+  if(keys()[joint].linked)align(keys(),joint,linkedSlopes(keys(),joint)[j?0:1],bounds[track])
   refresh()
 }
 plot.onlostpointercapture=()=>{drag=null;draw()}
@@ -278,8 +358,8 @@ $('media').onchange=e=>{
     video.hidden=false
     $('art').hidden=true
     $('clip').textContent='Change clip'
-    say(video.duration+.001<doc.frames/doc.fps?'Clip too short for export':'Local clip · muted')
-    seek(frame)
+    say('Local clip · muted')
+    refresh()
   }
   video.onerror=()=>{
     video.hidden=true

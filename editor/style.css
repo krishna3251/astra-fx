@@ -64,3 +64,15 @@ footer{padding:10px 16px;border-top:1px solid var(--line);font-size:12px}
   strong{font-size:14px}
   #undo,#redo{font-size:16px;padding:5px}
 }
+
+#channels button[data-name=speed]{grid-column:1/-1;display:flex;justify-content:space-between;align-items:center}
+.ramp,.timeinfo{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:9px 15px}
+.timeinfo{background:#121318;color:#91e1d4;flex-wrap:wrap}
+#extent.short{color:#ff9676}
+#link.active{background:#41355f;color:#e8dcff;border-color:#8a70cf}
+.ramp{border-bottom:1px solid var(--line)}
+.ramp select{max-width:60%}
+.inspector .bar{gap:6px;padding:8px 12px}
+.inspector .bar button{padding:6px 8px}
+.inspector b{font-size:13px}
+@media(max-width:480px){.timeinfo output{font-size:11px}.timeinfo{gap:4px}}

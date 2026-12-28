@@ -71,9 +71,7 @@ class MotionTests(unittest.TestCase):
     def test_editor_and_renderer_agree(self):
         script = """
         const {validate, sample} = require('./editor/curves.js')
-        const demo = require('fs').readFileSync('editor/demo.js','utf8').split('=')[1]
-        const p = validate(JSON.parse(demo))
-        if (JSON.stringify(p)!==JSON.stringify(require('./push.json'))) throw Error('Demo changed')
+        const p = validate(require('./push.json'))
         p.tracks.y[0].mode='hold'
         p.tracks.x[0].mode='linear'
         const result = Object.values(p.tracks).map(ks =>
@@ -81,6 +79,7 @@ class MotionTests(unittest.TestCase):
         console.log(JSON.stringify(result))
         """
         out = subprocess.check_output(["node", "-e", script], cwd=ROOT)
+        self.doc = upgrade(self.doc)
         self.doc["tracks"]["y"][0]["mode"] = "hold"
         self.doc["tracks"]["x"][0]["mode"] = "linear"
         for keys, results in zip(self.doc["tracks"].values(), json.loads(out), strict=True):

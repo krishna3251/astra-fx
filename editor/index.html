@@ -2,11 +2,11 @@
 <html lang="en">
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Astra FX · Motion editor</title>
+<title>Astra FX · Motion editor · 0.3</title>
 <link rel="stylesheet" href="style.css">
 <header>
   <strong><svg width="29" height="29" viewBox="0 0 32 32" aria-hidden="true"><path fill="#c4afff" d="M0 29 15 3h4l13 26h-7L17 12 7 29zM12 29l5-9 4 9Z"/></svg>ASTRA <em>FX</em></strong>
-  <span class="division">Motion editor</span>
+  <span class="division">Motion editor · 0.3</span>
   <div class="spacer"></div>
   <button id="undo" title="Undo (Ctrl Z)">↶</button><button id="redo" title="Redo (Ctrl Shift Z)">↷</button>
   <button id="open">Open JSON</button><button class="primary" id="save">Export JSON ↓</button>
@@ -40,14 +40,30 @@
           </div>
         </div>
       </div>
-      <div class="transport"><button id="play" aria-label="Play or pause">▶</button><input type="range" id="seek" min="0" value="45" aria-label="Playhead"><output id="clock"></output></div>
+      <div class="timeinfo"><output id="timemap"></output><output id="extent"></output></div><div class="transport"><button id="play" aria-label="Play or pause">▶</button><input type="range" id="seek" min="0" value="45" aria-label="Playhead"><output id="clock"></output></div>
     </section>
     <section class="inspector">
       <div class="bar"><b>Channels</b><div class="spacer"></div><small>Live values</small></div>
       <div id="channels"></div>
-      <div class="bar"><b id="keyName">Selected key</b><div class="spacer"></div><button id="remove">Delete</button></div>
+      <div class="ramp"><label for="ramp">Speed ramp</label>
+        <select id="ramp">
+          <option value="">Replace speed…</option>
+          <option value="dip">Slow → fast</option>
+          <option value="rush">Fast → slow</option>
+          <option value="freeze">Freeze &amp; release</option>
+          <option value="reset">Normal · 1×</option>
+        </select>
+      </div>
+      <div class="bar"><b id="keyName">Selected key</b><div class="spacer"></div><button id="link">Link handles</button><button id="remove">Delete</button></div>
       <div class="inputs"><label>Frame<input id="frame" type="number" step="1"></label><label>Value<input id="value" type="number" step="any"></label></div>
-      <div class="modes"><label for="mode">Outgoing curve</label><select id="mode"><option value="auto">Auto smooth</option><option value="ease">Ease both</option><option value="linear">Linear</option><option value="hold">Hold</option><option value="bezier">Custom Bézier</option></select></div>
+      <div class="modes"><label for="mode">Outgoing curve</label><select id="mode"><option value="auto">Auto smooth</option><option value="ease">Ease both</option><option value="linear">Linear</option><option value="hold">Hold</option><optgroup label="Easing presets">
+        <option value="sine">Soft glide</option>
+        <option value="accelerate">Accelerate</option>
+        <option value="decelerate">Decelerate</option>
+        <option value="expo">Steep S</option>
+        <option value="snap">Snap out</option>
+        <option value="anticipate">Late push</option>
+      </optgroup><option value="bezier">Custom Bézier</option></select></div>
     </section>
     <section class="graph">
       <div class="bar"><b id="channel">Zoom</b><span id="speed"></span><div class="spacer"></div><div class="toggle"><button id="curve" class="active">Value</button><button id="velocity">Velocity</button></div><button id="add">+ Key</button></div>

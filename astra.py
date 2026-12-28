@@ -4,7 +4,8 @@ from pathlib import Path
 import numpy as np
 from PIL import Image, ImageFilter
 
-from motion import VERSION, check, load, evaluate, sample, upgrade
+from fractions import Fraction
+from motion import TimeMap, VERSION, check, load, evaluate, sample, upgrade
 
 def event(**kw):
     print(json.dumps(kw, allow_nan=False), flush=True)
@@ -49,6 +50,25 @@ def bloom(frame,threshold,amount):
         out+=np.asarray(halo,dtype='float32')*(amount*weight/255)
     return np.rint(255*np.minimum(out,1)**(1/2.2)).astype('uint8')
 
+def source_indices(d, source):
+    """Sample the speed integral on a constant-rate decode grid, retaining high fps."""
+    time_map = TimeMap(d["tracks"]["speed"])
+    fps = d["fps"]
+    rate = Fraction(fps)
+    if any(k["v"] != 1 or any(v != 1 for v in k.get("cp", [])[1::2])
+           for k in d["tracks"]["speed"]):
+        raw = sp.check_output(["ffprobe", "-v", "error", "-select_streams", "v:0",
+                               "-show_entries", "stream=avg_frame_rate", "-of", "csv=p=0",
+                               str(source)], text=True).strip()
+        if raw and raw not in ("0/0", "N/A"):
+            candidate = Fraction(raw)
+            if 0 < candidate <= 240:
+                rate = candidate
+    indices = [math.floor(time_map(f)*float(rate)/fps + .5 + 1e-9)
+               for f in range(d["frames"])]
+    return rate, indices
+
+
 def render(d,source,target,preview):
     d=upgrade(d)
     check(source.is_file(),'Input file missing')
@@ -58,7 +78,10 @@ def render(d,source,target,preview):
         d=d|{k:2*round(d[k]*ratio/2) for k in ('width','height')}
     w,h,fps,N=d['width'],d['height'],d['fps'],d['frames']
     common=['ffmpeg','-nostdin','-v','error','-xerror']
-    dec=common+['-i',str(source),'-map','0:v:0','-vf',f'fps={fps},scale={w}:{h}:force_original_aspect_ratio=increase,crop={w}:{h},setsar=1','-frames:v',str(N),'-pix_fmt','rgb24','-f','rawvideo','pipe:1']
+    rate, indices = source_indices(d, source)
+    event(status="mapping", source_rate=str(rate), last_source_index=indices[-1],
+          repeated=sum(a == b for a,b in zip(indices,indices[1:])))
+    dec=common+['-i',str(source),'-map','0:v:0','-vf',f'fps={rate},scale={w}:{h}:force_original_aspect_ratio=increase,crop={w}:{h},setsar=1','-frames:v',str(indices[-1]+1),'-pix_fmt','rgb24','-f','rawvideo','pipe:1']
     with tempfile.TemporaryDirectory(dir=target.parent) as tmp:
         temp=Path(tmp)/'video.mp4'
         enc=common+['-f','rawvideo','-pixel_format','rgb24','-video_size',f'{w}x{h}','-framerate',str(fps),'-i','pipe:0','-i',str(source),'-map','0:v:0','-map','1:a:0?','-t',str(N/fps),'-c:v','libx264','-preset','veryfast','-crf','20' if preview else '16','-pix_fmt','yuv420p','-c:a','aac','-b:a','192k','-movflags','+faststart',str(temp)]
@@ -66,9 +89,12 @@ def render(d,source,target,preview):
         try:
             reader=sp.Popen(dec,stdout=sp.PIPE)
             writer=sp.Popen(enc,stdin=sp.PIPE)
-            for f in range(N):
-                buf=reader.stdout.read(w*h*3)
-                check(len(buf)==w*h*3,f'Source ended before required frame {f} or decode failed')
+            current = -1
+            for f, wanted in enumerate(indices):
+                while current < wanted:
+                    buf = reader.stdout.read(w*h*3)
+                    check(len(buf)==w*h*3, f"Source ended at decode index {current}, need {wanted} for output frame {f}")
+                    current += 1
                 frame=np.frombuffer(buf,dtype='uint8').reshape(h,w,3)
                 out=bloom(camera(frame,d,f),d['threshold'],sample(d,f)['glow'])
                 writer.stdin.write(out.tobytes())
@@ -97,7 +123,8 @@ if __name__=='__main__':
         elif args.action=='sample':
             check(math.isfinite(args.frame), 'Frame must be finite')
             tracks=upgrade(d)['tracks']
-            event(frame=args.frame, values=sample(d,args.frame),
+            source_frame=TimeMap(tracks["speed"])(args.frame)
+            event(frame=args.frame, source_seconds=source_frame/d["fps"], values=sample(d,args.frame),
                   velocity_per_second={name:evaluate(keys,args.frame)[1]*d['fps'] for name,keys in tracks.items()})
         elif args.action=='upgrade':
             check(args.source and not args.output, 'Specify a new JSON path')
