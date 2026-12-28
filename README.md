@@ -1,8 +1,62 @@
-# Astra FX · Visual effects 0.6
+# Astra FX · 3D titles and sound 0.8
 
-**New chat or coding session?** [Start here](START-HERE.md) on the [v0.6 development branch](https://github.com/krishna3251/astra-fx/tree/dev/v06-effects-e8f69c1). Read all tracked Markdown before acting on a task. Use `python context.py` to print the documents, including subfolders. The [project plan](Astra-FX-Plan.md) records progress and the [agent instructions](AGENTS.md) cover optional choices. Use only generated media for development.
+**New chat or coding session?** [Start here](START-HERE.md) on the [v0.8 development branch](https://github.com/krishna3251/astra-fx/tree/dev/v07-v08-studio-86f877e). Read all tracked Markdown before acting on a task. Use `python context.py` to print the documents, including subfolders. The [project plan](Astra-FX-Plan.md) records progress and the [agent instructions](AGENTS.md) cover optional choices. Use only generated media for development.
 
 An offline motion graph editor, single-shot video renderer and separate timeline compositor. People and coding agents can edit the same JSON project. No After Effects install, paid plugin or model API is needed.
+
+## Studio 0.7 and 0.8
+
+Use generated footage only during preparation. Install Python 3.10+, NumPy and Pillow from requirements.txt, FFmpeg with libx264 and AAC, ffprobe, and Blender with Cycles on PATH. This branch was tested with Blender 4.3.2 on CPU. The graph editor still handles individual shots. The new layers, lighting and sound controls live in JSON and run from the command line.
+
+```sh
+python -m pip install -r requirements.txt
+python studio.py --out local/orbit
+python studio.py --verify local/orbit
+```
+
+The first run needs a fresh output directory. It creates a five-second title, two transparent passes, ten generated stereo sounds, an index, an editable timeline and **Astra-FX-v07-v08-Orbit.mp4**. The demo checks both streams, compares the preview and full-resolution silhouettes at each frame and compares decoded AAC samples with a separate reference mix. The check targets the bundled example. It expects visible geometry in every frame. Omit both arguments for a new temporary project under local/.
+
+### Blender passes in 0.7
+
+[orbit-scene.json](orbit-scene.json) controls the camera, lights and geometry. The title is a Blender font curve with extrusion, bevels and real depth. A moving sphere passes behind it and crosses in front. One perspective camera and the shared Cycles scene determine all intersections. Background transparency preserves the layers below.
+
+```sh
+python stage.py orbit-scene.json local/draft --preview
+python stage.py orbit-scene.json local/full
+python timeline.py validate orbit-timeline.json
+python timeline.py render orbit-timeline.json local/title.mp4
+```
+
+- Set width, height, fps and frames using the timeline limits. Use 1–256 render samples. Preview uses up to two samples and a 480-pixel long side. Timing stays unchanged. Increasing samples reduces grain and increases render time. Cycles output can vary slightly between runs.
+- Camera `position` and `target` are XYZ vectors, with Y up and Z toward the viewer in the example. `lens` uses millimeters. Set both `focus` in scene units and `aperture` as an f-number for depth of field. Each area light has a position, target, linear RGB color in 0–1, power and size.
+- Object types include `text`, `cube`, `ring` and `sphere`. Use rotation in XYZ degrees and positive XYZ scale. The optional text font path must point to a local TTF or OTF within the scene directory. Materials support color, roughness, metallic and emission. Set `holdout` to true to cut a transparent silhouette out of a pass with an occluding object.
+- Animate position, target, scale or rotation with keys such as `[{"f":0,"v":[0,0,6],"mode":"sine"},{"f":23,"v":[1,0,8]}]`. Frames are local, integer and zero-based. Values hold outside the keyed range. The default curve is ease. Named motion modes are supported except custom Bézier.
+- The timeline accepts a `scene` layer pointing to a 0.7 scene file and a `sequence` layer pointing to a pass.json beside RGBA images numbered 00000.png onward. Each pass must match timeline dimensions, fps and the layer's frame count exactly. Both support opacity and masks. See [orbit-timeline.json](orbit-timeline.json) and [studio.json](studio.json). A scene layer renders on every run. Use a sequence to reuse a pass.
+
+### Stereo cues in 0.8
+
+A 0.8 timeline retains the existing optional audio master and supports a `mix` object. See [soundmix.py](soundmix.py) for the mixer. To change a cue, copy local/orbit/studio.json to local/orbit/take.json, edit the copy and run the following commands.
+
+```sh
+python soundmix.py mix local/orbit/take.json local/orbit/take.wav
+python timeline.py render local/orbit/take.json local/orbit/take.mp4
+```
+
+- The demo generates air, rise, blade, impact, sub, tick, sweep, electric, reverse and fall sounds using reproducible noise and synthesized transients. These are development fixtures. They confer no private inventory approval.
+- To index generated assets, provide a manifest like `{"hit":{"file":"hit.wav","source_or_permission":"Generated test transient"}}` beside the files. Run `python soundmix.py index local/orbit/sounds.json local/orbit/index-v2.json`. The indexer fully decodes each asset to stereo 48 kHz, rejects invalid or silent sounds and records sample counts and SHA-256 content hashes. The mixer rejects changed files. Re-index after a revision. Keep files relative to the manifest and inside its directory.
+- In `mix`, set `library` to the index path. Each cue needs `id` and output `frame`. Optional controls are exclusive `end`, `offset_ms`, `gain_db`, `fade_in_ms`, `fade_out_ms` and stereo balance `pan` from −1 to 1. Cues overlap and follow output time independently of speed ramps. Each timeline position rounds to the nearest sample. Cue duration follows the remaining source, trimmed to the window. Fades must fit the resulting sound.
+- `master_db` adjusts the separate audio master before summing. The linked stereo sample-peak limiter uses 5 ms blocks and an 80 ms recovery time. `ceiling_db` defaults to −2 dBFS. Check compressed audio separately for intersample peaks. This offline mixer keeps decoded sounds and the mix in memory, so use short clips.
+
+### Optional native After Effects worker
+
+This path requires a compatible licensed host. Only simulated host calls have been tested here. The Blender and audio demos work independently. [ae-smoke.json](ae-smoke.json) is a built-in blur test. For each required native effect, use a separate job with the exact installed match name, numeric parameter indices or match names, numeric values and a normalized test region. Use a new empty host project for every job. Keep all generated projects outside Git.
+
+1. Prepare a synthetic moving target with `python ae_worker.py prepare ae-smoke.json local/ae-test`. Optionally append `--pass-dir local/orbit/beauty` for the generated Blender sequence.
+2. On the licensed machine, configure an output module template named `Astra PNG RGBA` for a full-size PNG sequence with straight RGB plus alpha and zero-based numbering. Enable script file writing for the trusted script. Open a new empty unsaved project. Review and run the generated local/ae-test/build.jsx via File → Scripts → Run Script File. It creates control and effect compositions from the same source, checks the requested match name and records host and effect versions. Save no other items in this job. Close the generated project before rendering.
+3. Run `python ae_worker.py render local/ae-test`. If needed add `--aerender` followed by the trusted executable path. The worker renders both compositions and compares visible RGBA differences in the requested region. At least two frames must meet the per-frame minimum pixel count and channel threshold. Missing host, load evidence, frames, effects or insufficient changes block the job.
+4. Review result/report.json and the rendered images for the intended effect, missing assets and license marks. A passing measurement is a review candidate only. The result/effect/pass.json can feed a matching synthetic sequence layer. The worker never updates readiness records.
+
+The worker covers a single effect with static numeric controls per test. Complex suites may need custom setups. A scene-transfer bridge such as BlenderAe2 needs a separate camera round trip. No installers, vendor plugins or licenses are bundled. See [Adobe rendering options](https://helpx.adobe.com/after-effects/desktop/render-and-export/automate-rendering/automated-rendering-network-rendering.html) and the [After Effects scripting reference](https://ae-scripting.docsforadobe.dev/general/application/).
 
 ## Visual effects 0.6
 
@@ -217,7 +271,7 @@ The first audio stream remains at original speed from time zero, trimmed to the 
 
 ## Layers 0.5 · offline CLI
 
-[Layers](layers.json) is a separate timeline manifest. Use it from a terminal in Codex or Claude Code. The graph editor and `astra.py` handle individual shots through 0.4. To use a motion pass in the timeline, render that shot first and reference its file as a video layer. The timeline never changes the input files.
+[Layers](layers.json) is a separate timeline manifest. Use it from a terminal in Codex or Claude Code. The graph editor and `astra.py` handle individual shots through 0.6. To use a motion pass in the timeline, render that shot first and reference its file as a video layer. The timeline never changes the input files.
 
 ```sh
 python timeline.py validate layers.json
@@ -237,7 +291,7 @@ Current limits include rectangular masks, linear still movement, one master trac
 
 ## Scope and tests
 
-The motion CLI renders one continuous shot from the start, center cropped to fill the output, with the first audio track re-encoded if available. It runs on CPU. Version 0.4 adds independent object blur. Reverse playback and Blender integration remain future work. Use generated local fixtures. Keep source clips, credentials and renders out of Git.
+The motion CLI renders one continuous shot from the start, center cropped to fill the output, with the first audio track re-encoded if available. It runs on CPU. Version 0.4 adds independent object blur. Reverse playback remains future work. The offline timeline supports Blender passes. Use generated local fixtures. Keep source clips, credentials and renders out of Git.
 
 Run `python -m unittest -v` for motion, migration, validation and FFmpeg tests. With Node 18+ installed the suite also compares browser and Python curve calculations. Run `node test_editor.js` to exercise the editor handlers with a minimal simulated document. Check the layout, playback and download in a real browser before a release.
 

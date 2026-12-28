@@ -1,0 +1,4 @@
+{
+  "version":"0.8","effect":"ADBE Gaussian Blur 2","parameters":[{"property":1,"value":12}],
+  "template":"Astra PNG RGBA","region":[0.1,0.15,0.9,0.85],"threshold":12,"min_pixels":80
+}

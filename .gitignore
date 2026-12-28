@@ -16,3 +16,11 @@ local/
 *.exe
 *.aex
 readiness.json
+
+# Generated native host projects and renders
+*.aep
+*.aepx
+*.blend
+*.blend1
+loaded.txt
+build.jsx

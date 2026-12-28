@@ -1,4 +1,4 @@
-"""Offline 0.5 and 0.6 layer compositor. All in/out times use integer project frames."""
+"""Offline 0.5–0.8 layer compositor. All in/out times use integer project frames."""
 import argparse
 from contextlib import ExitStack, contextmanager
 import json
@@ -13,15 +13,20 @@ from effects import apply_effects, transition
 from fxspec import validate_stack, validate_transition
 from PIL import Image, ImageChops, ImageDraw
 
+import soundmix
+import stage
 from astra import event
 from motion import check, number
 
 
 def validate(doc):
-    check(isinstance(doc, dict) and doc.get("version") in ("0.5", "0.6"),
-          "Expected a 0.5 or 0.6 timeline")
-    fx = doc["version"] == "0.6"
+    check(isinstance(doc, dict) and doc.get("version") in ("0.5","0.6","0.7","0.8"),
+          "Expected a 0.5–0.8 timeline")
+    fx = doc["version"] != "0.5"
+    spatial = doc["version"] in ("0.7","0.8")
     fields = {"version", "width", "height", "fps", "frames", "audio", "layers"}
+    if doc["version"] == "0.8" and "mix" in doc:
+        fields.add("mix")
     check(set(doc) == (fields | {"effects"} if fx else fields), "Invalid timeline fields")
     for key, lo, hi in (("width", 64, 3840), ("height", 64, 3840),
                         ("fps", 1, 120), ("frames", 2, 36000)):
@@ -30,6 +35,8 @@ def validate(doc):
     check(doc["audio"] is None or isinstance(doc["audio"], str) and doc["audio"].strip(),
           "Expected audio master path or null")
     check(isinstance(doc["layers"], list) and doc["layers"], "Missing layers")
+    if "mix" in doc:
+        soundmix.validate(doc["mix"],doc["frames"])
     if fx:
         validate_stack(doc["effects"], doc["frames"])
     for i, layer in enumerate(doc["layers"]):
@@ -38,6 +45,8 @@ def validate(doc):
         kind = layer.get("type")
         fields = {"video": {"file", "in"}, "image": {"file", "from", "to"},
                   "adjustment": {"gain"}}
+        if spatial:
+            fields.update(scene={"file"},sequence={"file"})
         check(isinstance(kind, str) and kind in fields, msg)
         required = {"type", "start", "end", "opacity"} | fields[kind]
         optional = {"mask"}
@@ -66,7 +75,7 @@ def validate(doc):
                 point = layer[key]
                 check(isinstance(point, list) and len(point) == 2 and
                       all(number(v, -2, 2) for v in point), msg + " position")
-        else:
+        elif kind == "adjustment":
             check(number(layer["gain"], 0, 4), msg + " gain")
         if "mask" in layer:
             mask = layer["mask"]
@@ -104,6 +113,12 @@ def composite(base, layer, source, frame, fps=30):
                    for size, a, b in zip(base.size, layer["from"], layer["to"]))
         top = Image.new("RGBA", base.size)
         top.paste(source, xy)
+    elif layer["type"] in ("scene","sequence"):
+        file = source/f"{frame-layer['start']:05}.png"
+        check(file.resolve().is_relative_to(source), "External pass frame")
+        with Image.open(file) as image:
+            check(image.mode == "RGBA" and image.size == base.size, "Pass must match canvas RGBA")
+            top = image.copy()
     elif layer["type"] == "video":
         raw = source.read(w*h*4)
         check(len(raw) == w*h*4, f"Short video at timeline frame {frame}: {layer['file']}")
@@ -144,10 +159,31 @@ def render(doc, root, target):
     inputs = [asset(root, layer["file"]) if "file" in layer else None for layer in doc["layers"]]
     with tempfile.TemporaryDirectory(dir=target.parent) as folder:
         temp = Path(folder)/"timeline.mp4"
+        if "mix" in doc:
+            audio = Path(folder)/"mix.wav"
+            event(status="mixed", **soundmix.render(doc,root,audio))
+        elif audio:
+            audio = asset(root,audio)
+        for i, layer in enumerate(doc["layers"]):
+            if layer["type"] not in ("scene","sequence"):
+                continue
+            path = Path(inputs[i])
+            scene = layer["type"] == "scene"
+            info = stage.load_scene(path) if scene else json.loads(path.read_text(encoding="utf-8"))
+            check(isinstance(info,dict) and
+                  all(type(info.get(k)) is int for k in ("width","height","fps","frames"))
+                  and (info["width"],info["height"],info["fps"],info["frames"]) ==
+                      (w,h,fps,layer["end"]-layer["start"]), "Pass dimensions or timing mismatch")
+            if scene:
+                inputs[i] = Path(folder)/f"pass-{i}"
+                event(status="blender",layer=i)
+                stage.render(info,inputs[i])
+            else:
+                inputs[i] = path.parent
         enc = common + ["-f","rawvideo","-pix_fmt","rgb24","-s",f"{w}x{h}",
                         "-r",str(fps),"-i","pipe:0"]
         if audio:
-            enc += ["-i",asset(root,audio),"-map","0:v:0","-map","1:a:0","-af",
+            enc += ["-i",str(audio),"-map","0:v:0","-map","1:a:0","-af",
                     "asetpts=PTS-STARTPTS,apad","-c:a","aac","-b:a","192k"]
         enc += ["-t",str(count/fps),"-c:v","libx264","-threads","2","-crf","16",
                 "-pix_fmt","yuv420p","-movflags","+faststart",str(temp)]
@@ -170,6 +206,8 @@ def render(doc, root, target):
                             # Close each decoder at its out point, even in long timelines.
                             decoders[i] = stack.enter_context(ExitStack())
                             sources[i] = decoders[i].enter_context(pipe(cmd))
+                        elif layer["type"] in ("scene","sequence"):
+                            sources[i] = inputs[i]
                         elif layer["type"] == "image":
                             with Image.open(inputs[i]) as image:
                                 sources[i] = image.convert("RGBA")

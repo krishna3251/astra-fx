@@ -1,0 +1,33 @@
+{
+  "version":"0.8","width":896,"height":504,"frames":120,"fps":24,"audio":null,
+  "layers":[
+    {"type":"image","start":0,"end":120,"opacity":1,"file":"sky.png","from":[0,0],"to":[0,0]},
+    {"type":"sequence","start":0,"end":120,"opacity":1,"file":"beauty/pass.json"},
+    {"type":"image","start":0,"end":120,"opacity":1,"file":"marks.png","from":[0,0],"to":[0,0]}
+  ],
+  "effects":[
+    {"type":"bloom","params":{"threshold":0.47,"knee":0.1,"radius":0.055,"strength":1.25}},
+    {"type":"chromatic_aberration","params":{"strength":0.003}},
+    {"type":"impact_flash","start":16,"end":25,"params":{"color":[140,196,255],"strength":0.13,"decay":0.056}},
+    {"type":"camera_shake","start":16,"end":36,"params":{"amplitude":0.009,"rotation":0.35,"frequency":6,"decay":7}},
+    {"type":"impact_flash","start":96,"end":104,"params":{"color":[255,150,85],"strength":0.12,"decay":0.065}},
+    {"type":"directional_blur","start":111,"end":120,"params":{"length":{"from":0,"to":0.085,"ease":"accelerate"},"angle":-12}},
+    {"type":"grade","start":112,"end":120,"params":{"exposure":{"from":0,"to":-4},"contrast":{"from":1,"to":1.6}}}
+  ],
+  "mix":{"library":"index.json","ceiling_db":-2,"cues":[
+    {"id":"air","frame":0,"gain_db":-14,"fade_in_ms":150,"fade_out_ms":320},
+    {"id":"rise","frame":0,"gain_db":-8,"pan":-0.3},
+    {"id":"blade","frame":5,"gain_db":-8,"pan":0.4},
+    {"id":"impact","frame":16,"gain_db":-1},
+    {"id":"sub","frame":16,"gain_db":-4},
+    {"id":"tick","frame":30,"gain_db":-12,"pan":-0.45},
+    {"id":"tick","frame":33,"gain_db":-14,"pan":-0.1},
+    {"id":"tick","frame":36,"gain_db":-16,"pan":0.3},
+    {"id":"sweep","frame":37,"gain_db":-6,"pan":0.2},
+    {"id":"electric","frame":64,"gain_db":-12,"pan":0.65},
+    {"id":"reverse","frame":80,"gain_db":-5,"pan":0.15},
+    {"id":"impact","frame":96,"gain_db":-4},
+    {"id":"fall","frame":96,"gain_db":-9,"fade_out_ms":140},
+    {"id":"sweep","frame":107,"gain_db":-8,"pan":-0.4,"fade_out_ms":75}
+  ]}
+}

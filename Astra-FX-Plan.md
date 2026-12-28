@@ -2,15 +2,19 @@
 
 Use [START-HERE.md](START-HERE.md) at the start of each session. This plan travels with the code. Inspect the selected revision for newer work before choosing a task.
 
-## Progress on dev/v06-effects-e8f69c1
+## Progress on dev/v07-v08-studio-86f877e
 
 - **v0.3** introduced editable motion curves, linked handles, retiming and the single-shot browser editor. The original GitHub baseline was [3fa1f7d](https://github.com/krishna3251/astra-fx/commit/3fa1f7d518a6aa5d773acbf42468ee123079dd5c).
 - **v0.4** implements fractional sampling, motion interpolation with a nearest-frame fallback, cut protection and independent object blur. One translation per frame pair limits complex motion. Preserve legacy projects.
 - **v0.5** includes the offline timeline with video in/out points, image layers, rectangular masks, opacity, masked gain and master audio. Use the CLI for layers.
 - **v0.6** builds on [astra-fx-dev at e8f69c1](https://github.com/krishna3251/astra-fx/commit/e8f69c1752c487b551825bf6ad51f3aec903da6c). Shared ordered effects run on single shots, masked adjustments and complete timelines. The browser can edit and export shot stacks. Python renders the pixels. See [the guide](README.md#visual-effects-06).
 - **Synthetic verification** covered 56 Python tests, including 14 effects tests, and Node editor handlers. The 22-second comparison decoded at 1360×556, 24 fps, 528 frames with no audio. All ten individual chapters and the combined example changed visible pixels. Separate encoded tests covered audio duration, transition endpoints, shot preview and full render. In a separate 24-to-60 fps orbit shot, the motion sampler detected conflicting motion at 48 fractional positions. It produced 0 interpolated frames, 48 fallbacks and 35 repeats. The comparison stays at native 24 fps.
+- **v0.7** starts from [86f877e](https://github.com/krishna3251/astra-fx/commit/86f877ef9ee465b287ca976f16b7d297bdbe8c2b). The timeline now accepts Blender scenes and RGBA sequences. Actual Cycles tests exercised depth, moving occlusion, holdouts and transparent backgrounds.
+- **v0.8** adds indexed local SFX, sample-timed stereo mixing, fades, balance and limiting. The optional After Effects script and renderer use an isolated pair of compositions. See the [studio guide](README.md#studio-07-and-08).
+- **Combined checks** passed 72 Python tests plus Node handler checks. Two synthetic renders produced 120 frames at 24 fps with five seconds of stereo AAC. Ten generated assets produced fourteen cues. Preview and full-size silhouettes overlapped by at least 95.5% on the same frames. The reference mix and decoded audio had correlation above 0.99. Two runs produced identical AAC data and small visual differences.
+- **Native gap** remains open. The ExtendScript and command interactions used test doubles, including missing effects, mismatched receipts and rejected renders. The local worker reported missing aerender as expected. No commercial effect, transfer bridge or private inventory was verified.
 - **Agent workflow** includes pause, freeze and JSON reload fixes plus 15 optional synthetic demo settings. See `python demo.py --list`. Use the same workflow in a new account without prior conversation history.
-- **Open checks** include independent readback of JSON downloaded to disk in a live browser. Simulated handler tests and in-memory reloads are separate evidence. No native After Effects integration or verified sound library is bundled.
+- **Open checks** include independent readback of JSON downloaded to disk in a live browser. Simulated handler tests and in-memory reloads are separate evidence. Live native rendering and private asset review remain open.
 
 ## Roadmap and acceptance checks
 
@@ -25,7 +29,7 @@ Only implement requested work. For open-ended development, offer the next releva
 | v0.8 · Audio and host support | Index approved audio assets, add cue points, gain, fades and a limiter. Add an optional After Effects worker for genuine plugins on a compatible licensed host. | Verify each audio asset decodes. Isolated synthetic jobs show that each required effect actually changes the intended region. Missing host features must produce an explicit failure. |
 | Integration | Add reproducible presets, a command-line capability report, revision IDs and optional private Cutview progress. | Both agents can open the same JSON, change one property and reproduce the expected values and timing. No uploads or cross-account sharing by default. |
 
-The next planned milestone is v0.7. Start with a synthetic extruded title and a transparent Blender pass. The v0.6 CPU effects operate on 8-bit frames. They do not establish compatibility with commercial effects or authorize real-media edits.
+Next, run isolated native tests on the licensed host and confirm the exact scope of each suite. Review evidence before real-media work. The 8-bit CPU effects and the synthetic sound bank do not establish commercial plugin compatibility or inventory approval.
 
 ## Real media and inventory
 
