@@ -5,7 +5,8 @@ import numpy as np
 from PIL import Image, ImageFilter
 
 from fractions import Fraction
-from motion import TimeMap, VERSION, check, load, evaluate, sample, upgrade
+from interpolation import Sampler
+from motion import TimeMap, check, load, evaluate, sample, upgrade
 
 def event(**kw):
     print(json.dumps(kw, allow_nan=False), flush=True)
@@ -50,12 +51,12 @@ def bloom(frame,threshold,amount):
         out+=np.asarray(halo,dtype='float32')*(amount*weight/255)
     return np.rint(255*np.minimum(out,1)**(1/2.2)).astype('uint8')
 
-def source_indices(d, source):
+def source_positions(d, source):
     """Sample the speed integral on a constant-rate decode grid, retaining high fps."""
     time_map = TimeMap(d["tracks"]["speed"])
     fps = d["fps"]
     rate = Fraction(fps)
-    if any(k["v"] != 1 or any(v != 1 for v in k.get("cp", [])[1::2])
+    if d["version"] == "0.4" or any(k["v"] != 1 or any(v != 1 for v in k.get("cp", [])[1::2])
            for k in d["tracks"]["speed"]):
         raw = sp.check_output(["ffprobe", "-v", "error", "-select_streams", "v:0",
                                "-show_entries", "stream=avg_frame_rate", "-of", "csv=p=0",
@@ -64,9 +65,20 @@ def source_indices(d, source):
             candidate = Fraction(raw)
             if 0 < candidate <= 240:
                 rate = candidate
-    indices = [math.floor(time_map(f)*float(rate)/fps + .5 + 1e-9)
-               for f in range(d["frames"])]
-    return rate, indices
+        elif d["version"] == "0.4":
+            raise ValueError("Source frame rate unavailable")
+        if d["version"] == "0.4":
+            check(0 < candidate <= 240, "Unsupported source frame rate")
+    positions = [time_map(f)*float(rate)/fps for f in range(d["frames"])]
+    if d["version"] == "0.4":
+        positions = [round(p, 9) for p in positions]
+    return rate, positions
+
+
+def source_indices(d, source):
+    """Compatibility helper for nearest-only callers."""
+    rate, positions = source_positions(d, source)
+    return rate, [math.floor(pos + .5 + 1e-9) for pos in positions]
 
 
 def render(d,source,target,preview):
@@ -78,10 +90,24 @@ def render(d,source,target,preview):
         d=d|{k:2*round(d[k]*ratio/2) for k in ('width','height')}
     w,h,fps,N=d['width'],d['height'],d['fps'],d['frames']
     common=['ffmpeg','-nostdin','-v','error','-xerror']
-    rate, indices = source_indices(d, source)
+    mode = d.get("interpolation", "nearest")
+    rate, positions = source_positions(d, source)
+    indices = [math.floor(pos+.5+1e-9) for pos in positions]
+    if d["version"] != "0.4":
+        positions = indices
+    # Shutter angle is relative to an output frame. Limit the footprint to one
+    # source interval and suppress object blur during speed holds at zero.
+    angle = d.get("object_shutter", 0)/360
+    exposure = [min(1., angle*float(rate)/fps*evaluate(d["tracks"]["speed"], f)[0])
+                if angle else 0 for f in range(N)]
+    last = math.floor(positions[-1])
+    lookahead = (positions[-1]-last >= .5 if mode == "nearest" else
+                 positions[-1] > last or any(blur for pos, blur in zip(positions, exposure) if pos >= last))
     event(status="mapping", source_rate=str(rate), last_source_index=indices[-1],
+          interpolation=mode, last_position=positions[-1],
+          skipped=sum(max(0,b-a-1) for a,b in zip(indices,indices[1:])),
           repeated=sum(a == b for a,b in zip(indices,indices[1:])))
-    dec=common+['-i',str(source),'-map','0:v:0','-vf',f'fps={rate},scale={w}:{h}:force_original_aspect_ratio=increase,crop={w}:{h},setsar=1','-frames:v',str(indices[-1]+1),'-pix_fmt','rgb24','-f','rawvideo','pipe:1']
+    dec=common+['-i',str(source),'-map','0:v:0','-vf',f'fps={rate},scale={w}:{h}:force_original_aspect_ratio=increase,crop={w}:{h},setsar=1','-frames:v',str(last+1+int(lookahead)),'-pix_fmt','rgb24','-f','rawvideo','pipe:1']
     with tempfile.TemporaryDirectory(dir=target.parent) as tmp:
         temp=Path(tmp)/'video.mp4'
         enc=common+['-f','rawvideo','-pixel_format','rgb24','-video_size',f'{w}x{h}','-framerate',str(fps),'-i','pipe:0','-i',str(source),'-map','0:v:0','-map','1:a:0?','-t',str(N/fps),'-c:v','libx264','-preset','veryfast','-crf','20' if preview else '16','-pix_fmt','yuv420p','-c:a','aac','-b:a','192k','-movflags','+faststart',str(temp)]
@@ -89,17 +115,14 @@ def render(d,source,target,preview):
         try:
             reader=sp.Popen(dec,stdout=sp.PIPE)
             writer=sp.Popen(enc,stdin=sp.PIPE)
-            current = -1
-            for f, wanted in enumerate(indices):
-                while current < wanted:
-                    buf = reader.stdout.read(w*h*3)
-                    check(len(buf)==w*h*3, f"Source ended at decode index {current}, need {wanted} for output frame {f}")
-                    current += 1
-                frame=np.frombuffer(buf,dtype='uint8').reshape(h,w,3)
+            sampler = Sampler(reader.stdout, (w,h), d.get("cuts", ()))
+            for f, position in enumerate(positions):
+                frame = sampler.sample(position, f, exposure[f], mode)
                 out=bloom(camera(frame,d,f),d['threshold'],sample(d,f)['glow'])
                 writer.stdin.write(out.tobytes())
                 if f%max(1,fps//2)==0 or f==N-1: event(status='rendering',completed=f+1,total=N)
             writer.stdin.close()
+            event(status="sampling", **sampler.counts, reasons=dict(sampler.reasons))
             check(reader.wait()==0 and writer.wait()==0,'FFmpeg failed')
         finally:
             for p in (reader,writer):
@@ -128,10 +151,11 @@ if __name__=='__main__':
                   velocity_per_second={name:evaluate(keys,args.frame)[1]*d['fps'] for name,keys in tracks.items()})
         elif args.action=='upgrade':
             check(args.source and not args.output, 'Specify a new JSON path')
+            migrated = upgrade(d)
             with args.source.open('x',encoding='utf8') as dest:
-                json.dump(upgrade(d),dest,indent=2)
+                json.dump(migrated,dest,indent=2)
                 dest.write('\n')
-            event(status='saved',version=VERSION,file=args.source.name)
+            event(status='saved',version=migrated['version'],file=args.source.name)
         else:
             check(args.source and args.output,'Specify input and output files')
             render(d,args.source.resolve(),args.output.resolve(),args.action=='preview')

@@ -96,3 +96,76 @@ run(`
   }
 `)
 console.log('Editor handler and insertion tests passed')
+
+// Sampling changes opt in to 0.4 and are part of editor history.
+dom.get('interpolation').onchange({target:{value:'motion'}})
+dom.get('objectShutter').onchange({target:{valueAsNumber:180}})
+assert.equal(run('validate(doc).object_shutter'),180)
+dom.get('interpolation').onchange({target:{value:'nearest'}})
+assert.equal(run('validate(doc).object_shutter'),0)
+dom.get('undo').click()
+assert.equal(run('validate(doc).object_shutter'),180)
+dom.get('undo').click()
+dom.get('undo').click()
+assert.equal(run('validate(doc).version'),'0.3')
+ctx.example=JSON.parse(fs.readFileSync(path.join(__dirname,'motion.json'),'utf8'))
+run('validate(example)')
+for(const change of [{cuts:[1,1]},{cuts:[0]},{object_shutter:-1},{interpolation:'blend'}]){
+  ctx.change=change
+  assert.throws(()=>run('validate({...example,...change})'))
+}
+console.log('Motion sampling controls and validation passed')
+
+// Exercise the real handlers with controlled media and animation clocks.
+async function testTransportAndExport(){
+  let nextFrame, saved
+  Object.assign(ctx,{
+    performance:{now:()=>1000},
+    requestAnimationFrame(fn){nextFrame=fn;return 9},
+    cancelAnimationFrame(){nextFrame=null},
+    Blob,URL:{createObjectURL(blob){saved=blob;return 'blob:test'},revokeObjectURL(){}},
+    setTimeout(){},alert(message){throw Error(message)}
+  })
+  const media=run('video')
+  let time=0, seeks=0
+  Object.defineProperty(media,'currentTime',{get:()=>time,set:v=>{seeks++;time=v}})
+  Object.assign(media,{readyState:4,duration:6,paused:true,
+    play(){this.paused=false;return Promise.resolve()},pause(){this.paused=true}})
+  run("mediaURL='blob:fixture';doc=structuredClone(demo);track='zoom';index=1;frame=0;refresh()")
+  dom.get('play').click()
+  nextFrame(2000)
+  assert.equal(run('frame'),30)
+  assert.equal(media.paused,false)
+  const target=run('sourceAt(frame)/doc.fps')
+  time=target+.038
+  dom.get('play').click()
+  assert.equal(media.paused,true)
+  assert.equal(time,target,'Pausing must align video to the displayed source time')
+  run('webm=true;seek(179)')
+  assert.equal(time,5.967,'WebM timestamp for the final frame')
+  run('seek(0)')
+  assert.equal(time,0)
+  run('webm=false')
+  dom.get('ramp').onchange({target:{value:'freeze'}})
+  dom.get('seek').oninput({target:{value:'70'}})
+  dom.get('play').click()
+  const before=seeks
+  for(const ms of [1017,1034,1050,1067])nextFrame(ms)
+  assert.equal(seeks,before,'Freeze must not queue repeated identical seeks')
+  dom.get('play').click()
+  dom.get('interpolation').onchange({target:{value:'motion'}})
+  dom.get('objectShutter').onchange({target:{valueAsNumber:120}})
+  run('doc.cuts=[9,16,24]')
+  dom.get('save').click()
+  const json=await saved.text()
+  assert.equal(JSON.stringify(JSON.parse(json)),run('JSON.stringify(validate(doc))'))
+  run('doc=structuredClone(demo)')
+  await dom.get('reopen').onclick()
+  assert.equal(run('JSON.stringify(validate(doc))'),JSON.stringify(JSON.parse(json)))
+  run('doc=structuredClone(demo)')
+  await dom.get('project').onchange({target:{files:[{name:'roundtrip.json',text:async()=>json}]}})
+  assert.equal(run('JSON.stringify(validate(doc))'),JSON.stringify(JSON.parse(json)))
+  assert.equal(dom.get('objectShutter').value,120)
+  console.log('Pause, freeze and JSON round-trip tests passed')
+}
+testTransportAndExport().catch(err=>{console.error(err);process.exitCode=1})

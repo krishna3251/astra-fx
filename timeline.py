@@ -1,0 +1,181 @@
+"""Offline 0.5 layer compositor. All in/out times use integer project frames."""
+import argparse
+from contextlib import ExitStack, contextmanager
+import json
+import os
+from pathlib import Path
+import subprocess as sp
+import sys
+import tempfile
+
+from PIL import Image, ImageChops, ImageDraw
+
+from astra import event
+from motion import check, number
+
+
+def validate(doc):
+    check(isinstance(doc, dict) and set(doc) == {
+        "version", "width", "height", "fps", "frames", "audio", "layers"
+    } and doc["version"] == "0.5", "Expected a 0.5 timeline")
+    for key, lo, hi in (("width", 64, 3840), ("height", 64, 3840),
+                        ("fps", 1, 120), ("frames", 2, 36000)):
+        check(type(doc[key]) is int and lo <= doc[key] <= hi, "Invalid " + key)
+    check(doc["width"] % 2 == doc["height"] % 2 == 0, "Use even dimensions")
+    check(doc["audio"] is None or isinstance(doc["audio"], str) and doc["audio"].strip(),
+          "Expected audio master path or null")
+    check(isinstance(doc["layers"], list) and doc["layers"], "Missing layers")
+    for i, layer in enumerate(doc["layers"]):
+        msg = f"Invalid layer {i}"
+        check(isinstance(layer, dict), msg)
+        kind = layer.get("type")
+        fields = {"video": {"file", "in"}, "image": {"file", "from", "to"},
+                  "adjustment": {"gain"}}
+        check(isinstance(kind, str) and kind in fields, msg)
+        required = {"type", "start", "end", "opacity"} | fields[kind]
+        check(required <= set(layer) <= required | {"mask"}, msg + " fields")
+        check(type(layer["start"]) is type(layer["end"]) is int and
+              0 <= layer["start"] < layer["end"] <= doc["frames"], msg + " range")
+        check(number(layer["opacity"], 0, 1), msg + " opacity")
+        if "file" in layer:
+            check(isinstance(layer["file"], str) and layer["file"].strip(), msg + " file")
+        if kind == "video":
+            check(type(layer["in"]) is int and 0 <= layer["in"] <= 2**31-doc["frames"]-1,
+                  msg + " source in")
+        elif kind == "image":
+            for key in ("from", "to"):
+                point = layer[key]
+                check(isinstance(point, list) and len(point) == 2 and
+                      all(number(v, -2, 2) for v in point), msg + " position")
+        else:
+            check(number(layer["gain"], 0, 4), msg + " gain")
+        if "mask" in layer:
+            mask = layer["mask"]
+            check(isinstance(mask, list) and len(mask) == 4 and
+                  all(number(v, 0, 1) for v in mask) and
+                  mask[0] < mask[2] and mask[1] < mask[3], msg + " mask")
+    return doc
+
+
+def asset(root, name):
+    path = (root/name).resolve()
+    check(path.is_relative_to(root) and path.is_file(), "Missing or external asset: " + name)
+    return str(path)
+
+
+@contextmanager
+def pipe(command, *, writing=False):
+    """Abort both sides promptly on short video or failed encoding."""
+    with sp.Popen(command, **({"stdin": sp.PIPE} if writing else {"stdout": sp.PIPE})) as proc:
+        try:
+            with (proc.stdin if writing else proc.stdout) as stream:
+                yield stream
+            check(proc.wait() == 0, "FFmpeg failed")
+        finally:
+            if proc.poll() is None:
+                proc.kill()
+
+
+def composite(base, layer, source, frame):
+    """Paint one layer over an opaque RGB canvas. Mask coordinates are canvas-relative."""
+    w, h = base.size
+    if layer["type"] == "image":
+        time = (frame-layer["start"])/max(1, layer["end"]-layer["start"]-1)
+        xy = tuple(round(size*(a+(b-a)*time))
+                   for size, a, b in zip(base.size, layer["from"], layer["to"]))
+        top = Image.new("RGBA", base.size)
+        top.paste(source, xy)
+    elif layer["type"] == "video":
+        raw = source.read(w*h*4)
+        check(len(raw) == w*h*4, f"Short video at timeline frame {frame}: {layer['file']}")
+        top = Image.frombytes("RGBA", base.size, raw)
+    else:
+        top = base.point(lambda value: min(255, round(value*layer["gain"])))
+    alpha = top.getchannel("A") if top.mode == "RGBA" else Image.new("L", base.size, 255)
+    if "mask" in layer:
+        x0, y0, x1, y1 = (round(v*s) for v, s in zip(layer["mask"], (w, h, w, h)))
+        mask = Image.new("L", base.size)
+        if x1 > x0 and y1 > y0:
+            ImageDraw.Draw(mask).rectangle((x0,y0,x1-1,y1-1), fill=255)
+        alpha = ImageChops.multiply(alpha, mask)
+    if layer["opacity"] != 1:
+        alpha = alpha.point(lambda value: round(value*layer["opacity"]))
+    base.paste(top.convert("RGB"), (0,0), alpha)
+
+
+def render(doc, root, target):
+    validate(doc)
+    root = root.resolve()
+    check(target.suffix.lower() == ".mp4" and not target.exists(), "Use a new MP4 path")
+    w, h, fps, count = (doc[k] for k in ("width","height","fps","frames"))
+    common = ["ffmpeg","-nostdin","-v","error","-xerror","-threads","2","-filter_threads","1"]
+    audio = doc["audio"]
+    inputs = [asset(root, layer["file"]) if "file" in layer else None for layer in doc["layers"]]
+    with tempfile.TemporaryDirectory(dir=target.parent) as folder:
+        temp = Path(folder)/"timeline.mp4"
+        enc = common + ["-f","rawvideo","-pix_fmt","rgb24","-s",f"{w}x{h}",
+                        "-r",str(fps),"-i","pipe:0"]
+        if audio:
+            enc += ["-i",asset(root,audio),"-map","0:v:0","-map","1:a:0","-af",
+                    "asetpts=PTS-STARTPTS,apad","-c:a","aac","-b:a","192k"]
+        enc += ["-t",str(count/fps),"-c:v","libx264","-threads","2","-crf","16",
+                "-pix_fmt","yuv420p","-movflags","+faststart",str(temp)]
+        with pipe(enc, writing=True) as writer, ExitStack() as stack:
+            sources, decoders = {}, {}
+            for frame in range(count):
+                canvas = Image.new("RGB", (w,h))
+                for i, layer in enumerate(doc["layers"]):
+                    if not layer["start"] <= frame < layer["end"]:
+                        continue
+                    if frame == layer["start"]:
+                        if layer["type"] == "video":
+                            start = layer["in"]
+                            end = start + layer["end"] - layer["start"]
+                            vf = (f"fps={fps},trim=start_frame={start}:end_frame={end},"
+                                  f"scale={w}:{h}:force_original_aspect_ratio=increase,crop={w}:{h}")
+                            cmd = common + ["-i",inputs[i],"-map","0:v:0","-vf",vf,
+                                            "-fps_mode","passthrough","-pix_fmt","rgba",
+                                            "-f","rawvideo","pipe:1"]
+                            # Close each decoder at its out point, even in long timelines.
+                            decoders[i] = stack.enter_context(ExitStack())
+                            sources[i] = decoders[i].enter_context(pipe(cmd))
+                        elif layer["type"] == "image":
+                            with Image.open(inputs[i]) as image:
+                                sources[i] = image.convert("RGBA")
+                    composite(canvas, layer, sources.get(i), frame)
+                    if frame+1 == layer["end"]:
+                        sources.pop(i, None)
+                        if i in decoders:
+                            decoders.pop(i).close()
+                writer.write(canvas.tobytes())
+                if frame % fps == 0 or frame+1 == count:
+                    event(status="rendering", completed=frame+1, total=count)
+        streams = json.loads(sp.check_output(["ffprobe","-v","error","-of","json",
+                    "-show_entries","stream=codec_type,width,height,nb_frames,duration",str(temp)]))["streams"]
+        video = streams[0]
+        check((video["width"],video["height"],int(video["nb_frames"])) == (w,h,count),
+              "Timeline output mismatch")
+        if audio:
+            check(len(streams) == 2 and streams[1]["codec_type"] == "audio" and
+                  abs(float(streams[1]["duration"])-count/fps) <= 1/fps, "Audio duration mismatch")
+        os.link(temp, target)
+        event(status="done", file=target.name, frames=count, audio=bool(audio))
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser()
+    parser.add_argument("action", choices=("validate","render"))
+    parser.add_argument("project", type=Path)
+    parser.add_argument("output", nargs="?", type=Path)
+    args = parser.parse_args()
+    try:
+        doc = validate(json.loads(args.project.read_text(encoding="utf-8-sig")))
+        if args.action == "validate":
+            check(args.output is None, "No output needed for validation")
+            event(status="valid", version=doc["version"], layers=len(doc["layers"]))
+        else:
+            check(args.output is not None, "Provide output.mp4")
+            render(doc, args.project.parent, args.output.resolve())
+    except (ValueError, TypeError, OSError, sp.SubprocessError, KeyError, IndexError) as exc:
+        event(status="error", message=str(exc))
+        sys.exit(1)

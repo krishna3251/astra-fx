@@ -1,0 +1,17 @@
+{
+  "version": "0.5",
+  "width": 320,
+  "height": 180,
+  "fps": 30,
+  "frames": 60,
+  "audio": "local/layers/marker.wav",
+  "layers": [
+    {"type": "video", "file": "local/layers/a.mp4", "start": 0, "end": 30, "in": 3, "opacity": 1},
+    {"type": "video", "file": "local/layers/b.mp4", "start": 30, "end": 60, "in": 6, "opacity": 1},
+    {"type": "adjustment", "start": 0, "end": 60, "opacity": 0.5, "gain": 0.5, "mask": [0, 0, 1, 0.25]},
+    {"type": "image", "file": "local/layers/title.png", "start": 0, "end": 60, "opacity": 1,
+     "from": [0.025, 0.4], "to": [0.725, 0.4]},
+    {"type": "image", "file": "local/layers/foreground.png", "start": 0, "end": 60, "opacity": 1,
+     "from": [0, 0], "to": [0, 0], "mask": [0.35, 0.12, 0.65, 0.88]}
+  ]
+}

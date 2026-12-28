@@ -2,13 +2,14 @@
 <html lang="en">
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Astra FX · Motion editor · 0.3</title>
+<title>Astra FX · Motion editor · 0.4</title>
 <link rel="stylesheet" href="style.css">
 <header>
   <strong><svg width="29" height="29" viewBox="0 0 32 32" aria-hidden="true"><path fill="#c4afff" d="M0 29 15 3h4l13 26h-7L17 12 7 29zM12 29l5-9 4 9Z"/></svg>ASTRA <em>FX</em></strong>
-  <span class="division">Motion editor · 0.3</span>
+  <span class="division">Motion editor · 0.4</span>
   <div class="spacer"></div>
   <button id="undo" title="Undo (Ctrl Z)">↶</button><button id="redo" title="Redo (Ctrl Shift Z)">↷</button>
+  <button id="reopen" hidden title="Open the last exported JSON from memory in this tab">Reopen export</button>
   <button id="open">Open JSON</button><button class="primary" id="save">Export JSON ↓</button>
   <input hidden id="project" type="file" accept=".json">
 </header>
@@ -53,6 +54,12 @@
           <option value="freeze">Freeze &amp; release</option>
           <option value="reset">Normal · 1×</option>
         </select>
+      </div>
+      <div class="ramp"><label for="interpolation">Render sampling</label>
+        <select id="interpolation"><option value="nearest">Nearest</option><option value="motion">Motion</option></select>
+      </div>
+      <div class="ramp"><label for="objectShutter">Object shutter (°)</label>
+        <input id="objectShutter" type="number" min="0" max="360" step="any">
       </div>
       <div class="bar"><b id="keyName">Selected key</b><div class="spacer"></div><button id="link">Link handles</button><button id="remove">Delete</button></div>
       <div class="inputs"><label>Frame<input id="frame" type="number" step="1"></label><label>Value<input id="value" type="number" step="any"></label></div>

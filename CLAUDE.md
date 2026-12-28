@@ -1,5 +1,5 @@
-# Astra FX
+# Astra FX for Claude Code
 
 @AGENTS.md
 
-Read AGENTS.md and README.md in this checkout before editing. Use the same JSON format, commands, media handling and tests as Codex. No separate Claude adapter is needed.
+Start with [START-HERE.md](START-HERE.md). Read all tracked Markdown on the selected branch, including nested documents, before acting. Use the shared optional choices in AGENTS.md. A clear request or “skip” needs no extra questionnaire. Keep development synthetic.

@@ -4,7 +4,8 @@ import math
 from bisect import bisect_right
 from pathlib import Path
 
-VERSION = "0.3"
+VERSION = "0.4"
+TRACK_VERSIONS = ("0.3", VERSION)
 LIMITS = dict(zoom=(1, 3), x=(-.25, .25), y=(-.25, .25), roll=(-25, 25),
               shake=(0, .05), glow=(0, 3))
 DEFAULT = dict.fromkeys(LIMITS, 0) | {"zoom": 1}
@@ -32,9 +33,17 @@ def number(n, lo, hi):
 
 
 def validate(d):
-    check(isinstance(d, dict) and d.get("version") in ("0.1", "0.2", VERSION), "Unsupported project")
+    check(isinstance(d, dict) and d.get("version") in ("0.1", "0.2", *TRACK_VERSIONS), "Unsupported project")
     legacy = d["version"] == "0.1"
     fields = {"version", "fps", "width", "height", "frames", "threshold", "shutter", "samples"}
+    if d["version"] == VERSION:
+        fields.update(("interpolation", "object_shutter", "cuts"))
+        check(d.get("interpolation") in ("nearest", "motion"), "Invalid interpolation")
+        check(number(d.get("object_shutter"), 0, 360), "Invalid object shutter")
+        check(d["interpolation"] == "motion" or not d["object_shutter"], "Object blur requires motion")
+        cuts = d.get("cuts")
+        check(isinstance(cuts, list) and all(type(c) is int and 0 < c <= 2**53-1 for c in cuts)
+              and cuts == sorted(set(cuts)), "Expected increasing positive source cut indices")
     check(set(d) == fields | {"keys" if legacy else "tracks"}, "Unexpected or missing project field")
     for key, lo, hi in [("width", 64, 3840), ("height", 64, 3840), ("frames", 2, 36000),
                         ("fps", 1, 120), ("samples", 1, 16)]:
@@ -42,7 +51,7 @@ def validate(d):
     check(d["width"] % 2 == d["height"] % 2 == 0, "Use even dimensions")
     check(number(d["threshold"], 0, .99) and number(d["shutter"], 0, 360), "Invalid threshold or shutter")
     tracks = {"keys": d["keys"]} if legacy else d["tracks"]
-    current = d["version"] == VERSION
+    current = d["version"] in TRACK_VERSIONS
     channels = set(LIMITS) if current else set(LIMITS) - {"speed"}
     check(isinstance(tracks, dict) and (legacy or set(tracks) == channels), "Missing or extra tracks")
     for name, keys in tracks.items():
@@ -89,16 +98,16 @@ def load(path):
 
 
 def upgrade(d):
-    if d["version"] == VERSION:
+    if d["version"] in TRACK_VERSIONS:
         return d
     new = d.copy()
     if d["version"] == "0.2":
-        new["version"] = VERSION
+        new["version"] = "0.3"
         speed = [{"f": f, "v": 1, "mode": "linear"} for f in (0, d["frames"]-1)]
         new["tracks"] = dict(d["tracks"], speed=speed)
         return validate(new)
     keys = new.pop("keys")
-    new["version"] = VERSION
+    new["version"] = "0.3"
     new["tracks"] = {
         name: [{"f": k["f"], "v": k.get(name, default), "mode": "ease"} for k in keys]
         for name, default in DEFAULT.items()
@@ -216,7 +225,7 @@ def sample(data, t):
 
 def link_key(project, channel, index, slope=None):
     """Link an interior key in place. Slope is in channel units per output frame."""
-    check(project["version"] == VERSION, "Upgrade the project before linking")
+    check(project["version"] in TRACK_VERSIONS, "Upgrade the project before linking")
     keys = project["tracks"][channel]
     check(0 < index < len(keys)-1, "Select an interior key")
     a, b, c = keys[index-1:index+2]

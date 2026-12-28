@@ -1,18 +1,20 @@
-# Astra FX 0.3
+# Astra FX · Motion 0.4 and Layers 0.5
 
-An offline motion graph editor and a single-shot video renderer. A human, Codex and Claude Code can all edit the same JSON project. No After Effects install, paid plugin or model API is needed.
+**New chat or coding session?** [Start here](START-HERE.md) on the [astra-fx-dev branch](https://github.com/krishna3251/astra-fx/tree/astra-fx-dev). Read all tracked Markdown before acting on a task. Use `python context.py` to print the documents, including subfolders. The [project plan](Astra-FX-Plan.md) records progress and the [agent instructions](AGENTS.md) cover optional choices. Use only generated media for development.
+
+An offline motion graph editor, single-shot video renderer and separate timeline compositor. People and coding agents can edit the same JSON project. No After Effects install, paid plugin or model API is needed.
 
 ## Try the graph
 
-Clone the private repository with an authorized GitHub account or download and extract its ZIP. Open **editor/index.html** locally in a modern desktop browser. Keep the editor folder together. The editor has a built-in six-second example that matches [ramp.json](ramp.json).
+Check out the selected branch with an authorized GitHub account. Open **editor/index.html** locally in a modern desktop browser. Keep the editor folder together. The editor has a built-in six-second example that matches [ramp.json](ramp.json).
 
-1. Press Space to play. Load a local video to replace the test graphic. It stays on the device.
+1. Press Space to play. Load a generated test video to replace the test graphic. It stays on the device.
 2. Select Zoom at frame 20. The blue incoming and white outgoing controls share a tangent. Drag either one to keep the movement smooth across the key. Unlink to change one side independently.
 3. Choose Velocity to inspect the signed rate of change. At frame 20 the zoom rate is +0.06 per second. The camera reverses at frame 45.
 4. Click the grid or use the arrow keys to scrub. Use **+ Key** to insert a key. Drag a diamond or use the number fields. The first and last keys are pinned in time.
-5. Undo with Ctrl/Cmd Z and redo with Ctrl/Cmd Shift Z. Export JSON to keep the revision. Save before closing. Open JSON accepts 0.2 and 0.3 projects. Older files open at 1× and export as 0.3.
+5. Undo with Ctrl/Cmd Z and redo with Ctrl/Cmd Shift Z. Export JSON to keep the revision. Save before closing. Open JSON accepts 0.2 through 0.4. A 0.2 file opens at 1× and exports as 0.3 until motion sampling is selected.
 
-The live view is a muted framing guide. It approximates glow with brightness and omits motion blur and mirrored borders. Use the Python preview to judge final effects. Browser video seeking depends on codec support. The editor does not upload or bundle your video.
+The live view is a muted framing guide. It approximates glow with brightness and omits motion interpolation, motion blur and mirrored borders. Use the Python preview to judge final effects. Browser video seeking depends on codec support. The editor does not upload or bundle your video.
 
 ## Speed ramps and easing
 
@@ -45,17 +47,12 @@ python astra.py sample ramp.json --frame 20
 python astra.py sample ramp.json --frame 48.5
 ```
 
-For a render, supply a local video at least six seconds long for the demo and two unused MP4 paths on a filesystem that supports hard links. The preview scales to a maximum long side of 640 pixels. Final output uses project dimensions.
+Create a six-second synthetic input in a fresh checkout. Use unused filenames for every run and a filesystem that supports hard links. Preview scales to a maximum long side of 640 pixels. Final output uses project dimensions.
 
 ```sh
-python astra.py preview ramp.json clip.mp4 preview-v1.mp4
-python astra.py render ramp.json clip.mp4 final-v1.mp4
-```
-
-No clip handy? Create a silent test pattern with FFmpeg.
-
-```sh
-ffmpeg -n -f lavfi -i testsrc2=size=640x360:rate=30:duration=6 -c:v libx264 clip.mp4
+ffmpeg -n -f lavfi -i testsrc2=size=640x360:rate=30:duration=6 -c:v libx264 synthetic-clip.mp4
+python astra.py preview ramp.json synthetic-clip.mp4 preview-v1.mp4
+python astra.py render ramp.json synthetic-clip.mp4 final-v1.mp4
 ```
 
 Commands emit newline-delimited JSON on stdout. Progress includes completed and total frame counts. Errors return a nonzero exit status. The sample command reports source time, channel values and signed velocity per second. The renderer emits a mapping event with the source rate and repeated-frame count. To migrate an older edit without changing its easing, run
@@ -64,13 +61,56 @@ Commands emit newline-delimited JSON on stdout. Progress includes completed and 
 python astra.py upgrade impact.json migrated.json
 ```
 
-## Codex and Claude Code
+## ChatGPT, Codex, Claude Code and Gemini
 
-Both need access to this private repo, the source clip and an environment with the rendering dependencies. A local clone opened by both tools is sufficient. For separate environments, share the same source media privately and transfer the project JSON or commit it on a project branch. No account linking, remote execution or live collaboration service is included.
+Open the selected branch in an agent with repository access and ask “Run a synthetic preview and ask me what to add.” The project uses [the same optional choices](AGENTS.md). Answer in ordinary language, give just one value, or say “skip”. For development, you can also choose the next feature separately. A feature proposal does not enable an effect in the renderer.
 
-Try this instruction in either coding agent
+### Optional synthetic demo settings
 
-> Read AGENTS.md. Copy ramp.json to local/take-02.json, creating the directory if needed. Keep the peak at frame 45, reduce the shake peak by half and preserve zoom. Compare samples at 20, 45 and 52, validate, then render a preview with my supplied clip. Report the JSON and MP4 paths and any missing inputs.
+Run these from the repository root after installing the dependencies. The first command only lists the current settings and limits. Choose one of the remaining commands for each preview.
+
+```sh
+python demo.py --list
+python demo.py
+python demo.py --ask
+python demo.py --set zoom=1.15 glow=0.4 speed=0.5 title_opacity=0.7
+```
+
+In a terminal, `--ask` accepts space- or comma-separated name=value pairs. Press Enter, type `skip` or `use defaults` to keep all values, or enter `glow=skip zoom=1.15` to change just zoom. In unattended runs use `--set` for explicit choices. A noninteractive `--ask` uses defaults. Errors stop the run before output creation.
+
+| Preview | Optional settings |
+| --- | --- |
+| Motion | zoom and speed in multiples, x and y as fractions of the frame, roll in degrees, shake, glow and threshold |
+| Motion sampling | interpolation, object_shutter and shutter in degrees, samples as a whole number |
+| Layers | title_opacity and foreground_opacity from 0 to 1, gain on the masked adjustment |
+
+Each run writes two independent JSON files and verified MP4 previews in a new `local/astra-demo-*/` folder. Motion values are constant across the example shot. Layer settings affect only the separate layer preview. Increasing speed extends the generated input. Camera blur requires a moving camera, positive shutter and multiple samples. The demo never reads a clip supplied by the user. For an existing project, edit a separate JSON revision following AGENTS.md.
+
+## Motion sampling in 0.4
+
+Use [motion.json](motion.json) or select **Render sampling → Motion** in the editor. Only Python preview and render synthesize motion. The example runs at 60 fps. Generate an original one-second moving bar with a silent test track, then check the output.
+
+```sh
+python -c "from test_interpolation import fixture, Path; fixture(Path('bar.mp4'))"
+python astra.py validate motion.json
+python astra.py sample motion.json --frame 45
+python astra.py preview motion.json bar.mp4 bar-preview.mp4
+python astra.py render motion.json bar.mp4 bar-final.mp4
+```
+
+Format 0.4 retains the seven tracks below and requires three extra fields.
+
+| Field | Meaning |
+| --- | --- |
+| `interpolation` | `"nearest"` or `"motion"`. Both use the source average frame rate as a constant grid, up to 240 fps. |
+| `object_shutter` | 0–360 degrees, zero for nearest. Five temporal samples follow trusted motion before camera blur. Exposure scales with speed, up to one source interval. |
+| `cuts` | Increasing positive integer source indices, e.g. `[15]` blocks synthesis between source frames 14 and 15. Edit in JSON. The editor preserves this list. Use `[]` for automatic checks only. |
+
+Source position comes from the speed integral in `TimeMap`. The sampler rejects broad exposure changes and marked cuts before matching. It estimates a single translation by phase correlation and checks alignment in both directions on changed pixels. A confident pair is warped to the requested subframe. Conflicts, static pairs and cuts select the nearest clean endpoint, with ties going to the later frame. A missing final neighbor holds the last valid sample. Requiring another whole source frame fails.
+
+Automatic boundaries are heuristic. Mark known cuts, especially visually similar scenes. Crossing objects, complex rotations, occlusion, low contrast and detailed static backgrounds can cause fallback or artifacts. This is a CPU translation model. It does not verify any commercial plugin. VFR timing is approximated by a constant grid.
+
+The `mapping` event estimates repeats and skips on the rounded grid before decoding. Its last index can be one past the available source at the tail. The `sampling` event counts interpolated outputs, consecutive reuse of a sample, object-blurred outputs and fallbacks by reason. Counts may overlap. They describe timing decisions before camera and glow, not comparisons of compressed pixels.
 
 ## Project format 0.3
 
@@ -119,11 +159,31 @@ with open("take-linked.json", "x") as dest:
 
 Source time is the integral of speed over output time. The engine evaluates the cubic timing handles and integrates each segment in parameter space. The time map is independent of the camera tracks. A constant 0.5× speed advances one source second in two output seconds. A constant 2× speed requires approximately twice the source duration. A short source fails without publishing a partial MP4.
 
-The first audio stream remains at original speed from time zero, trimmed to the output duration if long enough. This is useful for a music edit. Dialogue and embedded action sounds may go out of sync. The renderer decodes variable-rate footage onto a constant-rate grid. It chooses the nearest available sample for a speed ramp and can reuse or skip frames. A 60 fps source at 0.5× can supply every frame of a 30 fps output. A 30 fps source at 0.5× will repeat frames. No optical-flow frames are generated. The browser uses playback-rate changes and seeks for an approximate muted preview. Use the Python render for frame checks.
+The first audio stream remains at original speed from time zero, trimmed to the output duration if long enough. This is useful for a music edit. Dialogue and embedded action sounds may go out of sync. In versions 0.1–0.3 the renderer decodes variable-rate footage onto a constant-rate grid. It chooses the nearest available sample for a speed ramp and can reuse or skip frames. A 60 fps source at 0.5× can supply every frame of a 30 fps output. A 30 fps source at 0.5× will repeat frames. Legacy projects retain their original nearest sampling. The browser uses playback-rate changes and seeks for an approximate muted preview. Use the Python render for frame checks.
+
+## Layers 0.5 · offline CLI
+
+[Layers](layers.json) is a separate timeline manifest. Use it from a terminal in Codex or Claude Code. The graph editor and `astra.py` handle individual shots through 0.4. To use a motion pass in the timeline, render that shot first and reference its file as a video layer. The timeline never changes the input files.
+
+```sh
+python timeline.py validate layers.json
+python test_timeline.py
+python timeline.py render layers.json local/layers-preview.mp4
+```
+
+The fixture generator creates two synthetic shots, a title, a solid foreground and a test marker in a fresh `local/layers/` directory. It refuses to overwrite fixtures. Run it once. Use a new MP4 name for each revision. The validate command checks the manifest structure. Render also checks local asset access, stream lengths, output dimensions, frame count and audio duration.
+
+- Set `width`, `height`, `fps` and `frames` as for a shot. Use local files under the manifest directory. The optional soundtrack is specified by `audio` (a relative path or `null`). Its first audio stream starts at timeline zero. Short tracks are padded with silence and long ones trimmed. Embedded shot audio is ignored.
+- Stack `layers` from back to front over black. Each uses an inclusive `start` and exclusive `end` in project frames, `opacity` from 0 to 1 and an optional `mask` in normalized canvas coordinates [left, top, right, bottom]. A hard rectangular mask multiplies the visual alpha.
+- A `video` layer uses `file` and `in`, measured after conforming to project fps. Its exclusive source out is `in + end - start`. Shots are center-cropped to fill the frame. A short shot prevents publication.
+- An `image` layer uses a still `file` with optional embedded alpha. Its top-left moves linearly from `from` to `to` (two fractions of the canvas, x then y) over its visible frames. The image retains its pixel dimensions. Pre-render titles as transparent PNGs.
+- An `adjustment` layer applies `gain` from 0 to 4 to the RGB composite below it, clipped to 8 bits before mixing. Layers above it remain unaffected.
+
+Current limits include rectangular masks, linear still movement, one master track and no direct timeline UI. Use a trusted local project. This compositor is independent of vendor plugins.
 
 ## Scope and tests
 
-This version renders one continuous shot from the start, center cropped to fill the output, with the first audio track re-encoded if available. It runs on CPU. Motion blur samples the virtual camera only. There is no reverse playback, multi-shot timeline, Blender integration or hosted preview yet. Use local, trusted media. Keep source clips, credentials and renders out of Git.
+The motion CLI renders one continuous shot from the start, center cropped to fill the output, with the first audio track re-encoded if available. It runs on CPU. Version 0.4 adds independent object blur. Reverse playback and Blender integration remain future work. Use generated local fixtures. Keep source clips, credentials and renders out of Git.
 
 Run `python -m unittest -v` for motion, migration, validation and FFmpeg tests. With Node 18+ installed the suite also compares browser and Python curve calculations. Run `node test_editor.js` to exercise the editor handlers with a minimal simulated document. Check the layout, playback and download in a real browser before a release.
 

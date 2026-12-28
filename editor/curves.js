@@ -47,7 +47,15 @@ function validate(p){
   if(p.version==='0.2' && !('speed' in p.tracks)){
     p={...p,version:'0.3',tracks:{...p.tracks,speed:[0,p.frames-1].map(f=>({f,v:1,mode:'linear'}))}}
   }
-  check(p.version==='0.3'&&exact(p,'version width height frames fps samples threshold shutter tracks'),'Open a 0.2 or 0.3 project. Convert 0.1 with the upgrade command.')
+  const motion=p.version==='0.4'
+  check((p.version==='0.3'||motion)&&exact(p,'version width height frames fps samples threshold shutter tracks'+
+    (motion?' interpolation object_shutter cuts':'')),'Open a 0.2–0.4 project. Convert 0.1 with the upgrade command.')
+  if(motion){
+    check(['motion','nearest'].includes(p.interpolation),'Invalid interpolation')
+    check(num(p.object_shutter,0,360)&&(p.interpolation==='motion'||!p.object_shutter),'Invalid object shutter')
+    check(Array.isArray(p.cuts)&&p.cuts.every((v,i)=>Number.isSafeInteger(v)&&v>(i?p.cuts[i-1]:0)),
+      'Expected increasing positive source cut indices')
+  }
   for(const [k,a,b] of [['frames',2,36000],['width',64,3840],['height',64,3840],['fps',1,120],['samples',1,16]])
     check(Number.isInteger(p[k])&&num(p[k],a,b),'Invalid '+k)
   check(p.width%2===0&&p.height%2===0&&num(p.shutter,0,360)&&num(p.threshold,0,.99),'Invalid render settings')

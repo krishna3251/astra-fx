@@ -41,8 +41,26 @@ for(const [n,label] of Object.entries(labels)){
   }
   $('channels').append(el)
 }
-let sourceAt
+$('interpolation').onchange=e=>{
+  historyPoint()
+  if(doc.version!=='0.4')Object.assign(doc,{version:'0.4',object_shutter:0,cuts:[]})
+  doc.interpolation=e.target.value
+  if(doc.interpolation==='nearest')doc.object_shutter=0
+  refresh()
+}
+$('objectShutter').onchange=e=>{
+  const angle=e.target.valueAsNumber
+  if(doc.interpolation==='motion'&&Number.isFinite(angle)&&angle>=0&&angle<=360){
+    historyPoint()
+    doc.object_shutter=angle
+  }
+  refresh()
+}
+let sourceAt, webm=false, lastExport=null
 function refresh(){
+  $('interpolation').value=doc.interpolation||'nearest'
+  $('objectShutter').value=doc.object_shutter||0
+  $('objectShutter').disabled=doc.interpolation!=='motion'
   sourceAt=timeMap(doc.tracks.speed)
   const required=sourceAt(doc.frames-1)/doc.fps
   const short=mediaURL && video.duration<=required
@@ -80,8 +98,12 @@ function refresh(){
   seek(frame)
 }
 function pause(){
-  if(playing)cancelAnimationFrame(animationId)
-  playing=false
+  if(playing){
+    cancelAnimationFrame(animationId)
+    playing=false
+    // Clear the playback drift tolerance once the playhead stops.
+    syncVideo(frame)
+  }
   video.pause()
   $('play').textContent='▶'
 }
@@ -112,7 +134,11 @@ function syncVideo(f){
   const rate=sample(doc.tracks.speed,f)[0]
   if(!playing||rate<.25||rate>4){
     video.pause()
-    video.currentTime=seconds
+    // A redundant seek can restart decoding on every refresh of a freeze.
+    // WebM commonly stores timestamps on a millisecond grid. Seeking to
+    // 179/30 just before the 5.967 s timestamp displays frame 178 in Chrome.
+    const target=webm?Math.round(seconds*1000)/1000:seconds
+    if(Math.abs(video.currentTime-target)>1e-6)video.currentTime=target
     return
   }
   if(Math.abs(video.currentTime-seconds)>.045)video.currentTime=seconds
@@ -325,6 +351,10 @@ $('project').onchange=async e=>{
   const file=e.target.files[0]
   if(!file)return
   e.target.value=''
+  return openProject(file)
+}
+$('reopen').onclick=()=>lastExport && openProject(lastExport)
+async function openProject(file){
   try{
     const next=validate(JSON.parse(await file.text()))
     if(dirty&&!confirm('Discard unsaved edits and open a new project?'))return
@@ -340,8 +370,12 @@ $('save').onclick=()=>{
   pause()
   validate(doc)
   const link=document.createElement('a')
-  link.href=URL.createObjectURL(new Blob([JSON.stringify(doc,null,2)+'\n'],{type:'application/json'}))
-  link.download=name.toLowerCase()+'-edit.json'
+  const blob=new Blob([JSON.stringify(doc,null,2)+'\n'],{type:'application/json'})
+  link.href=URL.createObjectURL(blob)
+  link.download=name.toLowerCase().replace(/-edit$/,'')+'-edit.json'
+  // Keep exactly the bytes sent to the download, only for this tab's lifetime.
+  lastExport={name:link.download,text:()=>blob.text()}
+  $('reopen').hidden=false
   link.click()
   setTimeout(()=>URL.revokeObjectURL(link.href),5000)
   dirty=false
@@ -353,6 +387,7 @@ $('media').onchange=e=>{
   if(!file)return
   pause()
   if(mediaURL)URL.revokeObjectURL(mediaURL)
+  webm=file.type==='video/webm'||/\.webm$/i.test(file.name)
   mediaURL=URL.createObjectURL(file)
   video.onloadedmetadata=()=>{
     video.hidden=false
