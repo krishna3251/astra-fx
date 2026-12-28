@@ -1,8 +1,82 @@
-# Astra FX · 3D titles and sound 0.8
+# Astra FX · Tracking and rhythm 0.9
 
-**New chat or coding session?** [Start here](START-HERE.md) on the [v0.8 development branch](https://github.com/krishna3251/astra-fx/tree/dev/v07-v08-studio-86f877e). Read all tracked Markdown before acting on a task. Use `python context.py` to print the documents, including subfolders. The [project plan](Astra-FX-Plan.md) records progress and the [agent instructions](AGENTS.md) cover optional choices. Use only generated media for development.
+**New chat or coding session?** [Start here](START-HERE.md) on the [v0.9 development branch](https://github.com/krishna3251/astra-fx/tree/dev/v09-motion-a1dc204). Read all tracked Markdown before acting on a task. Use `python context.py` to print the documents, including subfolders. The [project plan](Astra-FX-Plan.md) records progress and the [agent instructions](AGENTS.md) cover optional choices. Use only generated media for development.
 
 An offline motion graph editor, single-shot video renderer and separate timeline compositor. People and coding agents can edit the same JSON project. No After Effects install, paid plugin or model API is needed.
+
+## Tracking and rhythm 0.9
+
+Use Python 3.10+, NumPy, Pillow, FFmpeg with libx264 and AAC, and ffprobe. All of the new features work in timeline JSON and the CLI. The browser graph editor handles individual shots. Blender and After Effects are optional for this example. Keep development synthetic.
+
+```sh
+python -m pip install -r requirements.txt
+python flight.py --out local/flight
+python flight.py --verify local/flight
+python timeline.py validate local/flight/flight.json
+```
+
+[flight.py](flight.py) generates seven moving landscapes, stereo calibration pulses and wind, a tracking pass, beat markers and a complete editable example. The directory must be new. With no arguments the script chooses a fresh directory under local/. The result is **Astra-FX-v09-Drift.mp4**. The demo checks track coordinates before rendering. Verification decodes the MP4, checks all 288 frames, checks the tracked region against the background and measures the beat grid again after AAC encoding.
+
+To revise the demo, copy flight.json beside the original and edit the copy. Keep its relative asset paths. For example, replace the second video's transition preset with `iris` and change `strength` to 0.8. Then run `python timeline.py render local/flight/revision.json local/flight/take-2.mp4`. The verifier targets the original demo, so use the expected timings for your own changes.
+
+### Subject tracking
+
+```sh
+python analyze.py track local/flight/flight-0.mp4 local/flight/follow.json --size 768 432 --fps 24 --frames 72 --box 102 158 80 78
+```
+
+The box is x, y, width and height in pixels of the first frame after fitting the video to the canvas. Pick a textured patch between 8 and 512 pixels per side. Use `--start` for the source in point after frame-rate conversion. The tracker searches around predicted motion with normalized grayscale correlation. The default search radius is 32 pixels and the minimum score is 0.68. Adjust `--radius` or `--threshold` for the shot. The search expands after a missed match. Flat patches are rejected.
+
+Add `"follow":"follow.json"` to a still or a layer with a compound mask. Place the graphic and mask at the first tracked position. Later frames add the measured center displacement to those starting coordinates. The layer duration must equal the track length. Width, height and fps must match too. Each editable point contains [center X, center Y, correlation]. A null point hides the layer while its source clock advances. The first point must be present.
+
+Tracking estimates translation from the supplied box. It does not segment a person or estimate rotation, scale or deformation. Similar objects can confuse the tracker. Check the points when appearance changes or a subject exits the frame. Use a new track after a cut.
+
+### Compound masks
+
+A layer accepts either its legacy rectangle or an object like this one in `mask`.
+
+```json
+{
+  "invert": false,
+  "shapes": [
+    {"type":"ellipse","feather":0.015,"keys":[
+      {"f":0,"points":[[0.2,0.2],[0.6,0.8]],"mode":"sine"},
+      {"f":23,"points":[[0.35,0.2],[0.75,0.8]]}
+    ]},
+    {"type":"polygon","op":"subtract","opacity":0.7,
+     "points":[[0.4,0.3],[0.55,0.5],[0.4,0.7]]}
+  ]
+}
+```
+
+- Stack up to 32 antialiased shapes. Start with `add`, then use `add`, `subtract` or `intersect`. Inversion applies to the final mask. Layer opacity and original alpha still apply.
+- Use opposite corners for `box` and `ellipse`, or 3–256 ordered vertices for `polygon`. Coordinates are fractions of the canvas and can extend from −2 to 3. A feather of 0.01 uses Gaussian blur with a radius of 1% of the shorter side.
+- Set either static `points` or animated `keys`. Keys use layer-local frame numbers, matching vertex counts and built-in easing modes other than custom Bézier. The first and last shapes hold outside the key range.
+
+### Beat timing
+
+```sh
+python analyze.py beats local/flight/pulse.wav local/flight/grid.json --fps 24 --bpm 65 190
+```
+
+The analyzer measures new spectral energy every 5 ms and fits a steady tempo to the strongest rhythmic events. It reports detected hits in `onsets`, the fitted grid in `beats`, estimated BPM and a periodicity score. The score measures alignment, not a probability. Fewer than four hits or weak evidence returns an empty grid. Varying tempo, weak transients and subdivisions can lead to incorrect timing or half/double tempo. Narrow the BPM range or edit the markers when necessary.
+
+Copy the `beats` array into the 0.9 timeline at the same fps. The demo does this automatically. Layer start/end, top-level effect start/end and mixer cue frame/end accept absolute integer frames or a zero-based beat reference such as `{"beat":3,"offset":-6}`. The offset is in frames. Validation resolves references without rewriting the original JSON. Local adjustment effects and mask keys remain relative to the layer start.
+
+### Cinematic transitions
+
+Place `{"preset":"whip_pan","frames":13,"strength":1,"reverse":false}` in the incoming video layer's `transition` field. For a 13-frame transition centered on the fourth beat, set the incoming start to `{"beat":3,"offset":-6}` and keep the lower video visible through at least six frames after the beat. Both videos advance through the overlap. Endpoint frames contain the exact outgoing and incoming pixels before masks, opacity and encoding.
+
+| Preset | Motion |
+| --- | --- |
+| `whip_pan` | Horizontal push with directional blur |
+| `zoom_burst` | Accelerated push and pull with four zoom samples |
+| `light_leak` | Warm light sweep |
+| `luma_wipe` | Bright details reveal the next clip first |
+| `iris` | Circular reveal with a soft edge |
+| `dip_black` | Fade through black at the midpoint |
+
+Use at least three frames. `strength` blends from a smooth dissolve at 0 to the full preset at 1. `reverse` runs the effect backward while keeping shot order. Legacy displacement transitions retain their own distance and waves controls.
 
 ## Studio 0.7 and 0.8
 

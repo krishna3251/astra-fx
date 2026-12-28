@@ -1,4 +1,4 @@
-"""Offline 0.5–0.8 layer compositor. All in/out times use integer project frames."""
+"""Offline 0.5–0.9 layer compositor. All in/out times use integer project frames."""
 import argparse
 from contextlib import ExitStack, contextmanager
 import json
@@ -9,7 +9,10 @@ import sys
 import tempfile
 
 import numpy as np
-from effects import apply_effects, transition
+from effects import apply_effects
+import analyze
+import mattes
+import transitions
 from fxspec import validate_stack, validate_transition
 from PIL import Image, ImageChops, ImageDraw
 
@@ -20,12 +23,15 @@ from motion import check, number
 
 
 def validate(doc):
-    check(isinstance(doc, dict) and doc.get("version") in ("0.5","0.6","0.7","0.8"),
-          "Expected a 0.5–0.8 timeline")
+    check(isinstance(doc, dict) and doc.get("version") in ("0.5","0.6","0.7","0.8","0.9"),
+          "Expected a 0.5–0.9 timeline")
     fx = doc["version"] != "0.5"
-    spatial = doc["version"] in ("0.7","0.8")
+    spatial = doc["version"] in ("0.7","0.8","0.9")
     fields = {"version", "width", "height", "fps", "frames", "audio", "layers"}
-    if doc["version"] == "0.8" and "mix" in doc:
+    modern = doc["version"] == "0.9"
+    if modern and "beats" in doc:
+        fields.add("beats")
+    if doc["version"] in ("0.8","0.9") and "mix" in doc:
         fields.add("mix")
     check(set(doc) == (fields | {"effects"} if fx else fields), "Invalid timeline fields")
     for key, lo, hi in (("width", 64, 3840), ("height", 64, 3840),
@@ -35,6 +41,8 @@ def validate(doc):
     check(doc["audio"] is None or isinstance(doc["audio"], str) and doc["audio"].strip(),
           "Expected audio master path or null")
     check(isinstance(doc["layers"], list) and doc["layers"], "Missing layers")
+    if modern:
+        doc = analyze.resolve(doc)
     if "mix" in doc:
         soundmix.validate(doc["mix"],doc["frames"])
     if fx:
@@ -50,6 +58,12 @@ def validate(doc):
         check(isinstance(kind, str) and kind in fields, msg)
         required = {"type", "start", "end", "opacity"} | fields[kind]
         optional = {"mask"}
+        if modern:
+            optional.add("follow")
+            if "follow" in layer:
+                check(isinstance(layer["follow"],str) and layer["follow"].strip()
+                      and (kind=="image" or isinstance(layer.get("mask"),dict)),
+                      "Tracking requires a still or a compound mask")
         if fx and kind == "video":
             optional.add("transition")
         if fx and kind == "adjustment":
@@ -61,7 +75,8 @@ def validate(doc):
         if "effects" in layer:
             validate_stack(layer["effects"], layer["end"]-layer["start"])
         if "transition" in layer:
-            validate_transition(layer["transition"], layer["end"]-layer["start"])
+            validator = transitions.validate if modern else validate_transition
+            validator(layer["transition"],layer["end"]-layer["start"])
             check(any(prev["type"]=="video" and prev["start"] <= layer["start"]
                       and prev["end"] >= layer["start"]+layer["transition"]["frames"]
                       for prev in doc["layers"][:i]), msg+" transition requires an overlapping video below")
@@ -79,6 +94,9 @@ def validate(doc):
             check(number(layer["gain"], 0, 4), msg + " gain")
         if "mask" in layer:
             mask = layer["mask"]
+            if modern and isinstance(mask,dict):
+                mattes.validate(mask,layer["end"]-layer["start"])
+                continue
             check(isinstance(mask, list) and len(mask) == 4 and
                   all(number(v, 0, 1) for v in mask) and
                   mask[0] < mask[2] and mask[1] < mask[3], msg + " mask")
@@ -104,7 +122,7 @@ def pipe(command, *, writing=False):
                 proc.kill()
 
 
-def composite(base, layer, source, frame, fps=30):
+def composite(base, layer, source, frame, fps=30, offset=(0,0)):
     """Paint one layer over an opaque RGB canvas. Mask coordinates are canvas-relative."""
     w, h = base.size
     if layer["type"] == "image":
@@ -112,7 +130,8 @@ def composite(base, layer, source, frame, fps=30):
         xy = tuple(round(size*(a+(b-a)*time))
                    for size, a, b in zip(base.size, layer["from"], layer["to"]))
         top = Image.new("RGBA", base.size)
-        top.paste(source, xy)
+        if offset is not None:
+            top.paste(source,tuple(round(a+b) for a,b in zip(xy,offset)))
     elif layer["type"] in ("scene","sequence"):
         file = source/f"{frame-layer['start']:05}.png"
         check(file.resolve().is_relative_to(source), "External pass frame")
@@ -126,7 +145,7 @@ def composite(base, layer, source, frame, fps=30):
         step = frame-layer["start"]
         if "transition" in layer and step < layer["transition"]["frames"]-1:
             # Blend two live sources, then apply the incoming mask and opacity.
-            rgb = transition(np.asarray(base), np.asarray(top.convert("RGB")),
+            rgb = transitions.apply(np.asarray(base), np.asarray(top.convert("RGB")),
                              step, **layer["transition"])
             alpha = top.getchannel("A")
             top = Image.fromarray(rgb)
@@ -137,8 +156,13 @@ def composite(base, layer, source, frame, fps=30):
             rgb = apply_effects(np.asarray(top), layer["effects"], frame-layer["start"],
                                 layer["end"]-layer["start"], fps)
             top = Image.fromarray(rgb)
+    if offset is None:
+        return  # Video still advances when a target disappears.
     alpha = top.getchannel("A") if top.mode == "RGBA" else Image.new("L", base.size, 255)
-    if "mask" in layer:
+    if isinstance(layer.get("mask"),dict):
+        mask = mattes.raster(layer["mask"],base.size,frame-layer["start"],offset)
+        alpha = ImageChops.multiply(alpha,mask)
+    elif "mask" in layer:
         x0, y0, x1, y1 = (round(v*s) for v, s in zip(layer["mask"], (w, h, w, h)))
         mask = Image.new("L", base.size)
         if x1 > x0 and y1 > y0:
@@ -150,13 +174,16 @@ def composite(base, layer, source, frame, fps=30):
 
 
 def render(doc, root, target):
-    validate(doc)
+    doc = validate(doc)
     root = root.resolve()
     check(target.suffix.lower() == ".mp4" and not target.exists(), "Use a new MP4 path")
     w, h, fps, count = (doc[k] for k in ("width","height","fps","frames"))
     common = ["ffmpeg","-nostdin","-v","error","-xerror","-threads","2","-filter_threads","1"]
     audio = doc["audio"]
     inputs = [asset(root, layer["file"]) if "file" in layer else None for layer in doc["layers"]]
+    tracks = {i:analyze.load_track(Path(asset(root,layer["follow"])),w,h,fps,
+                                   layer["end"]-layer["start"])
+              for i,layer in enumerate(doc["layers"]) if "follow" in layer}
     with tempfile.TemporaryDirectory(dir=target.parent) as folder:
         temp = Path(folder)/"timeline.mp4"
         if "mix" in doc:
@@ -211,7 +238,8 @@ def render(doc, root, target):
                         elif layer["type"] == "image":
                             with Image.open(inputs[i]) as image:
                                 sources[i] = image.convert("RGBA")
-                    composite(canvas, layer, sources.get(i), frame, fps)
+                    offset = tracks[i][frame-layer["start"]] if i in tracks else (0,0)
+                    composite(canvas, layer, sources.get(i), frame, fps, offset)
                     if frame+1 == layer["end"]:
                         sources.pop(i, None)
                         if i in decoders:
