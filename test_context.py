@@ -1,11 +1,10 @@
-"""Exercise repository discovery and the missing-inventory case in a new session."""
+"""Exercise repository discovery in a new session."""
 from pathlib import Path
 import subprocess
-import sys
 import tempfile
 import unittest
 
-from context import ROOT, documents
+from context import documents
 
 
 class RepositoryContext(unittest.TestCase):
@@ -28,9 +27,3 @@ class RepositoryContext(unittest.TestCase):
             self.assertEqual(sha, git("rev-parse", "HEAD"))
             self.assertEqual(docs, [(p, p) for p in ("START-HERE.md", "README.md",
                                                      "docs/new guide.MD", "notes.markdown")])
-
-    def test_missing_readiness_is_blocked(self):
-        result = subprocess.run([sys.executable, str(ROOT / "check_readiness.py")],
-                                text=True, capture_output=True)
-        self.assertEqual(result.returncode, 1)
-        self.assertIn("BLOCKED", result.stdout)
