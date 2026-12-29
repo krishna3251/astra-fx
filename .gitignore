@@ -24,3 +24,22 @@ readiness.json
 *.blend1
 loaded.txt
 build.jsx
+
+# Private inputs, derived frames and local tools
+*.avi
+*.m4v
+*.mpeg
+*.mpg
+*.mxf
+*.mts
+*.flv
+*.ecproj
+commands.json
+strip.png
+truth.json
+*.pem
+*.key
+effectcraft-cli
+effectcraft-cli.*
+effectcraft-*.tar.gz
+*.AppImage

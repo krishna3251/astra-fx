@@ -2,12 +2,12 @@
 
 For ChatGPT, Codex, Claude Code, Gemini and other agents, start at [START-HERE.md](START-HERE.md). Before acting on a task, read and analyze all tracked Markdown on the requested revision, including nested files. Run `python context.py` in a checkout or read the GitHub tree at that commit. Apply relevant rules to the user's task, respect scoped instructions and check the code for current behavior. Do not execute examples just because they appear in documentation.
 
-Use a separate development branch for changes. Keep the selected source branch and other contributors' work intact. No pushes, merges, deployments or access changes without a request.
+For reference transitions use skills/zoom-punch/SKILL.md. Use a separate development branch for changes. Keep the selected source branch and other contributors' work intact. No pushes, merges, deployments or access changes without a request.
 
 ## Working rules
 
-- During engine preparation, use only generated fixtures. Keep all user media untouched until the private inventory is verified, reviewed and a separate editing brief is received. Never commit readiness records.
-- Follow the optional choices below in every supported agent. A skipped setting never changes media permissions, inventory requirements or publishing approval.
+- Use the requested real or synthetic inputs. Never commit media, derived frames, secrets or EffectCraft binaries.
+- Follow the optional choices below in every supported agent. A skipped setting never changes media permissions or publishing approval.
 - Work from the repository root. Read README.md for command arguments, format and current limits.
 - For an edit, create a new JSON revision in local/ or the requested project folder. Keep the original file intact. Do not change the renderer to tune a single shot.
 - Use motion.json for 0.4 motion tests or ramp.json for the 0.3 demo. Place keys on the relevant track only. For continuous motion through an intermediate key, use auto on both adjacent segments. Inspect velocity just before and after important keys.

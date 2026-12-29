@@ -36,22 +36,4 @@ Only implement requested work. For open-ended development, offer the next releva
 | v1.0 · Shared engine | Extract foreground, interpolate per-pixel motion, grade, animate text and expose shared commands. | Measure a known silhouette and opposing motion, verify audio and run MCP round trips. |
 | Integration | Add reproducible presets, a command-line capability report, revision IDs and optional private Cutview progress. | Both agents can open the same JSON, change one property and reproduce the expected values and timing. No uploads or cross-account sharing by default. |
 
-Next, test moving-camera scenes, occlusion boundaries and fine foreground details using generated footage. Run isolated native tests on the licensed host and confirm the exact scope of each suite. Review evidence before real-media work. The 8-bit CPU effects and the synthetic sound bank do not establish commercial plugin compatibility or inventory approval.
-
-## Real media and inventory
-
-During preparation, use generated test fixtures for all development and tests. Do not open, download, preview, edit, render or deploy real footage or audio, including release assets. Keep footage, renders, licenses, installers, credentials and private readiness records out of Git. Do not remove requirements to pass a check.
-
-Real editing requires the owner to confirm the complete list, every required sound and AE plugin to be added and verified, review of that evidence and a separate approved editing brief. Missing evidence blocks real editing only. Skip and defaults apply to creative choices only.
-
-- **Sound effects** — Proposed categories include transitions, impacts, risers, falls, blade sounds, electric accents, low-frequency hits, reverse sounds, typography ticks and ambience. For every required sound, record an approved local path, source or usage permission, and a successful decode check. These are categories to fill, not sounds bundled with this repository.
-- **After Effects** — The six original download labels were Twixtor, Sapphire, Deep Glow 2, Saber, RSMB Motion Vector AOVs and BlenderAe2. BlenderAe2 transfers scene data. Confirm whether that bridge is required. The other candidates in the inventory come from earlier roadmap discussions. For suites such as Sapphire, identify every required effect by name.
-- **Native verification** — Record the product and version, compatible application, plugin load result and a successful isolated test on synthetic material. For a transfer bridge, test a camera round trip. Do not store license keys. A downloaded file or an entry in a catalog is insufficient.
-- **Independent equivalents** — Only count an independent implementation after Krishna explicitly accepts it for that named requirement. Record the implementation, tests and approval. Keep its label distinct from the vendor plugin.
-- **Installers** — Use official sources on a compatible licensed host. Never run unverified downloads or redistribute installers.
-
-## Progress across sessions
-
-Update this plan with verified development progress, remaining gaps and the next step when the code changes. Record the starting revision and checks in the handoff. If the authorized private readiness.json is available, update its development record separately and preserve inventory evidence. Keep it outside Git. Never manufacture an approval, copy private records into a different account or require these records for synthetic tests.
-
-Run `python check_readiness.py` for the default blocked status when no private record is provided. An authorized owner can pass a private path with `python check_readiness.py /path/to/readiness.json`. Exit code 1 means blocked. The checker reviews recorded evidence and file presence only. It cannot validate a license or run host plugins. A passing check means ready for review and never starts an edit.
+Current plugin work is described in [README.md](README.md). Real and synthetic inputs are supported. Keep media and local projects private.
